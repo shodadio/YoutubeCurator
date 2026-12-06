@@ -85,7 +85,7 @@ function askInstance(host, id) {
   });
 }
 
-export function createPlayer({ el, video, settings, ytdlp, onWatched, onClose, onNotice, onSwitchSource }) {
+export function createPlayer({ el, video, settings, ytdlp, nextId = '', beginPlay = false, onWatched, onClose, onNotice, onSwitchSource, onFinished }) {
   const state = {
     segments: [],
     segState: 'loading',
@@ -100,6 +100,7 @@ export function createPlayer({ el, video, settings, ytdlp, onWatched, onClose, o
   let yt = null;
   let ytTimer = null;
   let fallbackTimer = null;
+  let rolled = false;
 
   el.innerHTML =
     '<div class="player">' +
@@ -252,6 +253,16 @@ export function createPlayer({ el, video, settings, ytdlp, onWatched, onClose, o
       paintNote();
     });
 
+  // ---------- auto-roll ----------
+  // A video ended. The player reports that and nothing more: the caller knows the list, so it
+  // either opens the next row or marks this one at the end. Only once per player.
+  function rollOn() {
+    if (!settings.autoRoll || rolled) return;
+    rolled = true;
+    // Step out of the player's own callback before it is torn down or re-rendered.
+    setTimeout(() => { if (!destroyed) onFinished(nextId); }, 0);
+  }
+
   // ---------- stage ----------
   function showError(message, withRetry) {
     stage.innerHTML = '<div class="frame"><span class="glyph">!</span><span class="note">' + esc(message) + '</span>' +
@@ -293,10 +304,11 @@ export function createPlayer({ el, video, settings, ytdlp, onWatched, onClose, o
               paintStrip();
             }
             startTick();
+            if (beginPlay) { try { yt.playVideo(); } catch { /* the browser may refuse the start */ } }
           },
           onStateChange: event => {
             if (event.data === 1 || event.data === 3) startTick();
-            else if (event.data === 0) stopTick();
+            else if (event.data === 0) { stopTick(); rollOn(); }
           }
         }
       });
@@ -306,7 +318,8 @@ export function createPlayer({ el, video, settings, ytdlp, onWatched, onClose, o
     fallbackTimer = setTimeout(() => {
       if (destroyed || yt) return;
       host.innerHTML = '<iframe class="video" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" ' +
-        'src="https://www.youtube-nocookie.com/embed/' + video.id + '?rel=0"></iframe>';
+        'src="https://www.youtube-nocookie.com/embed/' + video.id + '?rel=0' +
+        (beginPlay ? '&autoplay=1' : '') + '"></iframe>';
       onNotice('Player API unavailable \u2014 playing the plain embed; skips will not fire here.');
     }, 8000);
   }
@@ -321,7 +334,19 @@ export function createPlayer({ el, video, settings, ytdlp, onWatched, onClose, o
       drawHead(media.currentTime);
       skipAt(media.currentTime, seconds => { media.currentTime = seconds; });
     });
+    media.addEventListener('ended', rollOn);
     media.src = url;
+    if (beginPlay) {
+      const started = media.play();
+      if (started && typeof started.catch === 'function') {
+        // Only a refused start is worth saying out loud; a stream that will not load shows its own error.
+        started.catch(error => {
+          if (error && error.name === 'NotAllowedError') {
+            onNotice('Your browser blocked the automatic start \u2014 press play to continue.');
+          }
+        });
+      }
+    }
   }
 
   function paintChain() {

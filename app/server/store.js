@@ -12,7 +12,8 @@ function defaultSettings() {
     refreshOnOpen: true,
     player: 'youtube',
     pipedApi: 'api.piped.private.coffee',
-    sponsorBlock: true
+    sponsorBlock: true,
+    autoRoll: false
   };
 }
 
@@ -74,7 +75,7 @@ export function normalise(raw) {
 
   const saved = raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)
     ? raw.settings : {};
-  for (const key of ['hideWatched', 'refreshOnOpen', 'sponsorBlock']) {
+  for (const key of ['hideWatched', 'refreshOnOpen', 'sponsorBlock', 'autoRoll']) {
     if (typeof saved[key] === 'boolean') data.settings[key] = saved[key];
   }
   if (PLAYERS.includes(saved.player)) data.settings.player = saved.player;

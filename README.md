@@ -23,8 +23,8 @@ start again.
 
 - **New** — only the newest video from each channel, so a quiet subscription list stays quiet.
 - **All** — everything known, in chronological order, with watched marks.
-- **Settings** — roster import, which player to use, SponsorBlock, export/restore, and the
-  danger zone.
+- **Settings** — roster import, which player to use, SponsorBlock, auto-roll (play the next
+  video when one ends), export/restore, and the danger zone.
 
 Videos are checked when you open the app (if *Refresh when I open the app* is on) or when you
 ask it to check. There is no polling and no scheduled job.

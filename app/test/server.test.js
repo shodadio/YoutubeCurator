@@ -115,6 +115,12 @@ test('settings are validated, not taken on trust', async t => {
 
   const next = await (await post(base, '/api/settings', { player: 'piped' })).json();
   assert.equal(next.data.settings.player, 'piped');
+
+  // Auto-roll is a boolean or it falls back to its default: "yes please" must not become truthy.
+  const rolled = await (await post(base, '/api/settings', { autoRoll: true })).json();
+  assert.equal(rolled.data.settings.autoRoll, true);
+  const ignored = await (await post(base, '/api/settings', { autoRoll: 'yes please' })).json();
+  assert.equal(ignored.data.settings.autoRoll, false);
 });
 
 test('export then import restores, and reset clears', async t => {
@@ -162,6 +168,11 @@ test('static files are served and nothing outside public is', async t => {
   assert.match(await page.text(), /Quiet/);
 
   assert.equal((await fetch(base + '/app.css')).status, 200);
+
+  const icon = await fetch(base + '/icon-32.png');
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/png');
+
   assert.equal((await fetch(base + '/%2e%2e/package.json')).status, 404);
   assert.equal((await fetch(base + '/api/nope')).status, 404);
 });

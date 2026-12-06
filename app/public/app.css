@@ -20,8 +20,9 @@ button{font-family:inherit;letter-spacing:inherit;color:inherit}
 
 .shell{max-width:720px;margin:0 auto;padding:0 20px 96px}
 
-.masthead{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:26px 0 0}
-.brand{font-family:var(--serif);font-size:27px;line-height:1;letter-spacing:-.02em;font-weight:600}
+.masthead{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:26px 0 0}
+.brand{display:flex;align-items:center;gap:9px;font-family:var(--serif);font-size:27px;line-height:1;letter-spacing:-.02em;font-weight:600}
+.brand .mark{width:26px;height:26px;border-radius:5px;display:block;flex:none}
 .dateline{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);white-space:nowrap}
 .rulepair{margin-top:12px}
 .rulepair .heavy{height:2px;background:var(--rule2)}

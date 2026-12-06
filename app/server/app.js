@@ -19,11 +19,13 @@ const MAX_BODY = 4 * 1024 * 1024;
 // requests, so it is refused by name rather than half-checked.
 const MAX_CHANNELS = 5000;
 
-// The public folder holds exactly three kinds of file.
+// The public folder holds exactly four kinds of file. The image type matters: these are served
+// with nosniff, so an icon sent as opaque bytes is an icon the browser refuses to draw.
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8'
+  '.js': 'text/javascript; charset=utf-8',
+  '.png': 'image/png'
 };
 
 function json(res, status, value, headers = {}) {

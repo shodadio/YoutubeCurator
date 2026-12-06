@@ -15,7 +15,8 @@ const state = {
   error: '',
   pendingRestore: null,
   pendingReset: false,
-  player: null
+  player: null,
+  playNext: false
 };
 
 // ---------- talking to the server ----------
@@ -85,6 +86,11 @@ function newestPerChannel() {
   return Array.from(newest.values()).sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
 }
 
+// What New shows and counts, and the order auto-roll walks: one definition, so they cannot drift.
+function unreadVideos() {
+  return newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched));
+}
+
 function failures() {
   return state.data.meta.feedErrors || [];
 }
@@ -122,7 +128,7 @@ function screenNew() {
       '<button class="quiet-link" data-goto="settings">Open settings \u2192</button></div>';
   }
 
-  const unread = newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched));
+  const unread = unreadVideos();
   const head = '<div class="screen-bar"><h1 class="screen-title">New</h1>' +
     (unread.length ? '<button class="quiet-link" data-markall="1">Mark all watched</button>' : '') + '</div>';
 
@@ -154,10 +160,9 @@ function screenNew() {
 }
 
 // ---------- All ----------
-function screenAll() {
+function visibleVideos() {
   const settings = state.data.settings;
-  const channels = state.data.channels;
-  const visible = state.data.videos.filter(video => {
+  return state.data.videos.filter(video => {
     if (settings.hideWatched && video.watched) return false;
     if (state.ch && video.ch !== state.ch) return false;
     if (state.q) {
@@ -167,6 +172,19 @@ function screenAll() {
     }
     return true;
   });
+}
+
+// The row after this one on the screen, so "next" means the next row the reader sees.
+function nextIdFor(id) {
+  const queue = (state.tab === 'all' ? visibleVideos() : unreadVideos()).map(v => v.id);
+  const at = queue.indexOf(id);
+  return at >= 0 ? queue[at + 1] || '' : '';
+}
+
+function screenAll() {
+  const settings = state.data.settings;
+  const channels = state.data.channels;
+  const visible = visibleVideos();
 
   const chips = ['<button class="chip" data-ch="" aria-pressed="' + (state.ch === null) + '">All channels</button>']
     .concat(channels.map(c => '<button class="chip" data-ch="' + esc(c.id) + '" aria-pressed="' + (state.ch === c.id) + '">' + esc(c.name) + '</button>'))
@@ -263,6 +281,9 @@ function screenSettings() {
       '<div class="setrow" style="margin-top:6px"><div><div class="label">Skip sponsor segments</div>' +
         '<div class="sub">SponsorBlock, looked up by video id. Skips the in-video sponsor read \u2014 not YouTube\u2019s ads.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.sponsorBlock + '" data-set="sponsorBlock" aria-label="Skip sponsor segments"></button></div>' +
+      '<div class="setrow" style="margin-top:6px"><div><div class="label">Play the next one automatically</div>' +
+        '<div class="sub">When a video ends, the next row on this screen opens and starts \u2014 straight through the list, no countdown.</div></div>' +
+        '<button class="switch" role="switch" aria-checked="' + s.autoRoll + '" data-set="autoRoll" aria-label="Play the next video automatically"></button></div>' +
     '</section>' +
 
     '<section class="section"><h2>Your data</h2>' +
@@ -323,9 +344,7 @@ function resetPrompt() {
 
 // ---------- paint ----------
 function updateChrome() {
-  const unread = state.data.channels.length
-    ? newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched)).length
-    : 0;
+  const unread = state.data.channels.length ? unreadVideos().length : 0;
   $('#count-new').textContent = unread ? '\u00b7 ' + unread : '';
   $('#dateline').textContent = state.data.channels.length
     ? state.data.channels.length + ' channels' +
@@ -356,15 +375,35 @@ function mountSlot() {
   if (!slot) return;
   const video = state.data.videos.find(v => v.id === state.open);
   if (!video) return;
+  // beginPlay is only true when auto-roll just moved us here: the reader already clicked, so the
+  // next one starts on its own instead of waiting for a second press.
+  const beginPlay = state.playNext;
+  state.playNext = false;
   state.player = createPlayer({
     el: slot,
     video,
     settings: state.data.settings,
     ytdlp: state.meta.ytdlp,
+    nextId: nextIdFor(video.id),
+    beginPlay,
     onWatched: watched => saveWatched(video.id, watched),
     onClose: () => { state.open = null; render(); },
     onNotice: toast,
-    onSwitchSource: source => saveSettings({ player: source })
+    onSwitchSource: source => saveSettings({ player: source }),
+    onFinished: async nextId => {
+      // The end of the list is still a video played to the end, so it is marked like the rest;
+      // saveWatched already knows whether that should close the player or just flip the button.
+      if (!nextId) { await saveWatched(video.id, true); return; }
+      const next = state.data.videos.find(v => v.id === nextId);
+      // Mark first, then open the next row: one render instead of two, so the player that is
+      // about to start is not torn down and rebuilt underneath itself.
+      await markFinished(video.id);
+      if (state.open !== video.id) return; // closed or moved on while the mark was in flight
+      state.playNext = true;
+      state.open = nextId;
+      render();
+      if (next) toast('Auto-roll \u00b7 ' + next.title);
+    }
   });
 }
 
@@ -378,6 +417,15 @@ function toast(message) {
 }
 
 // ---------- actions ----------
+// The video that just ended is watched as auto-roll moves past it, so New and its count keep up.
+// This one does not render on its own: the caller is about to open the next row anyway.
+async function markFinished(id) {
+  try {
+    const res = await api('/api/watched', { method: 'POST', body: { id, watched: true } });
+    state.data = res.data;
+  } catch (error) { toast(error.message); }
+}
+
 async function saveWatched(id, watched) {
   try {
     const res = await api('/api/watched', { method: 'POST', body: { id, watched } });
