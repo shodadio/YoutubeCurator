@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseAtom, fetchFeed, fetchAll } from '../server/feed.js';
+
+const A = 'UCXuqSBlHAE6Xw-yeJA0Tunw';
+const B = 'UCBJycsmduvYEL83R_U4JriQ';
+
+const FEED = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+  <entry>
+    <id>yt:video:aaaaaaaaaaa</id>
+    <yt:videoId>aaaaaaaaaaa</yt:videoId>
+    <title>Fans &amp; filters</title>
+    <published>2026-12-05T18:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>bbbbbbbbbbb</yt:videoId>
+    <title><![CDATA[Two, with a comma]]></title>
+    <published>2026-12-04T09:00:00+00:00</published>
+  </entry>
+</feed>`;
+
+test('parses entries, decodes entities and keeps the date', () => {
+  const videos = parseAtom(FEED, A);
+  assert.equal(videos.length, 2);
+  assert.equal(videos[0].id, 'aaaaaaaaaaa');
+  assert.equal(videos[0].title, 'Fans & filters');
+  assert.equal(videos[0].ch, A);
+  assert.equal(videos[0].published, '2026-12-05T18:00:00.000Z');
+  assert.equal(videos[1].title, 'Two, with a comma');
+});
+
+test('an entry without a video id is skipped, not half-parsed', () => {
+  const xml = '<feed><entry><title>No id here</title></entry></feed>';
+  assert.deepEqual(parseAtom(xml, A), []);
+});
+
+test('a feed with nothing in it is an error, not "no videos"', async () => {
+  const result = await fetchFeed(A, { fetchImpl: async () => ({ ok: true, text: async () => '<feed></feed>' }) });
+  assert.match(result.error, /no entries/);
+});
+
+test('an HTTP failure is reported per channel', async () => {
+  const result = await fetchFeed(A, { fetchImpl: async () => ({ ok: false, status: 404, text: async () => '' }) });
+  assert.match(result.error, /HTTP 404/);
+});
+
+test('a thrown fetch is reported, not thrown onward', async () => {
+  const result = await fetchFeed(A, { fetchImpl: async () => { throw new TypeError('offline'); } });
+  assert.match(result.error, /could not be reached/);
+});
+
+test('the whole roster is checked, and one bad channel does not hide the rest', async () => {
+  const fetchImpl = async url => {
+    if (url.includes(B)) return { ok: false, status: 500, text: async () => '' };
+    return { ok: true, text: async () => FEED };
+  };
+  const { videos, errors } = await fetchAll([{ id: A }, { id: B }], { fetchImpl });
+  assert.equal(videos.length, 2);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].ch, B);
+});

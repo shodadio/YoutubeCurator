@@ -1,0 +1,437 @@
+// The player: three sources, and SponsorBlock's skip made visible.
+//
+// YouTube: the official player API on the private (nocookie) host, because an embed only
+// reports its playhead through that API and a skip needs a playhead.
+// Piped: a chain of public instances; the first that returns a stream wins, and every answer
+// is reported, including "not asked" for hosts that already failed this session.
+// Local: yt-dlp resolves a stream on this machine and a plain <video> plays it.
+export const PIPED_FALLBACK = [
+  'api.piped.private.coffee',
+  'pipedapi.ducks.party',
+  'pipedapi.adminforge.de',
+  'pipedapi.kavin.rocks',
+  'pipedapi.orangenet.cc',
+  'pipedapi.leptons.xyz'
+];
+const PIPED_TIMEOUT = 7000;
+const STRIP_NOTE = 'The bar is the video; the blocks are its sponsor reads. \u201cJump here\u201d puts ' +
+  'the playhead inside one, so the skip happens in front of you.';
+
+const deadHosts = new Map();
+let lastGoodHost = '';
+let ytApi = null;
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtTime = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const upstreamBlock = note => /LOGIN_REQUIRED|blocked anonymous watch|Sign in to confirm/i.test(String(note || ''));
+
+function pipedChain(settings) {
+  const out = [];
+  const add = host => { if (host && !out.includes(host)) out.push(host); };
+  add(settings.pipedApi);
+  add(lastGoodHost);
+  PIPED_FALLBACK.forEach(add);
+  return out;
+}
+
+function loadYouTubeApi() {
+  if (ytApi) return ytApi;
+  ytApi = new Promise(resolve => {
+    if (typeof YT !== 'undefined' && YT && YT.Player) { resolve(); return; }
+    const before = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function () {
+      if (typeof before === 'function') before();
+      resolve();
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(tag);
+  });
+  return ytApi;
+}
+
+function pickStream(data) {
+  const usable = ((data && data.videoStreams) || []).filter(s => s && s.url && !s.videoOnly);
+  const pick = usable.find(s => /mp4/.test(s.mimeType || '') && /piped/i.test(s.url)) ||
+    usable.find(s => /mp4/.test(s.mimeType || '')) || usable[0];
+  if (pick) return { url: pick.url, quality: pick.quality || '' };
+  return { error: (data && data.message) ? String(data.message) : 'no playable stream in the reply' };
+}
+
+function askInstance(host, id) {
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = value => { if (!settled) { settled = true; resolve(value); } };
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      if (controller) { try { controller.abort(); } catch { /* already done */ } }
+      finish({ note: 'no answer in ' + Math.round(PIPED_TIMEOUT / 1000) + 's', dead: true });
+    }, PIPED_TIMEOUT);
+    fetch('https://' + host + '/streams/' + encodeURIComponent(id), controller ? { signal: controller.signal } : undefined)
+      .then(res => res.json())
+      .then(data => {
+        clearTimeout(timer);
+        const got = pickStream(data);
+        finish(got.error ? { note: got.error }
+          : { url: got.url, note: 'stream ready' + (got.quality ? ' \u00b7 ' + got.quality : '') });
+      })
+      .catch(error => {
+        clearTimeout(timer);
+        finish({
+          note: error && error.name === 'AbortError' ? 'timed out' : 'unreachable (network or CORS)',
+          dead: true
+        });
+      });
+  });
+}
+
+export function createPlayer({ el, video, settings, ytdlp, onWatched, onClose, onNotice, onSwitchSource }) {
+  const state = {
+    segments: [],
+    segState: 'loading',
+    skipped: 0,
+    skippedSegs: [],
+    seek: null,
+    seekStuck: null,
+    liveDur: 0,
+    attempts: []
+  };
+  let destroyed = false;
+  let yt = null;
+  let ytTimer = null;
+  let fallbackTimer = null;
+
+  el.innerHTML =
+    '<div class="player">' +
+      '<div class="stage"></div>' +
+      '<div class="strip"></div>' +
+      '<p class="datanote sponsor-note"></p>' +
+      '<div class="chain"></div>' +
+      '<div class="actions">' +
+        '<button class="btn primary" data-act="watch">' + (video.watched ? 'Mark unwatched' : 'Mark watched') + '</button>' +
+        '<button class="btn" data-act="open">Open on YouTube</button>' +
+        '<button class="btn" data-act="close">Close</button>' +
+      '</div>' +
+    '</div>';
+
+  const stage = el.querySelector('.stage');
+  const strip = el.querySelector('.strip');
+  const note = el.querySelector('.sponsor-note');
+  const chain = el.querySelector('.chain');
+
+  // ---------- sponsorblock ----------
+  function duration() {
+    if (state.liveDur) return state.liveDur;
+    const last = state.segments.reduce((max, s) => Math.max(max, s.end), 0);
+    return Math.max(last + 60, 60);
+  }
+
+  function sponsorText() {
+    if (state.segState === 'loading') return 'SponsorBlock: looking up segments\u2026';
+    if (state.segState === 'error') return 'SponsorBlock: could not be reached, so nothing will be skipped.';
+    if (state.segState === 'none') return 'SponsorBlock: no segments for this video.';
+    if (!state.segments.length) return '';
+    const total = Math.round(state.segments.reduce((sum, s) => sum + (s.end - s.start), 0));
+    return 'SponsorBlock: ' + state.segments.length + ' segment' + (state.segments.length === 1 ? '' : 's') +
+      ', ' + total + 's in total \u2014 ' + (settings.sponsorBlock ? 'skipping automatically' : 'skipping is off') +
+      (state.skipped ? ' \u00b7 skipped ' + state.skipped + ' of ' + state.segments.length : '') +
+      (state.seekStuck !== null && state.segments[state.seekStuck]
+        ? ' \u00b7 the player ignored the seek at ' + fmtTime(state.segments[state.seekStuck].start) +
+          ' \u2014 press play, then jump again'
+        : '');
+  }
+
+  function paintNote() {
+    if (!destroyed) note.textContent = sponsorText();
+  }
+
+  function stripInner() {
+    const total = duration();
+    const bars = state.segments.map((s, i) => {
+      const left = Math.max(0, Math.min(100, (s.start / total) * 100));
+      const width = Math.max(0.8, Math.min(100 - left, ((s.end - s.start) / total) * 100));
+      return '<span class="seg' + (state.skippedSegs.includes(i) ? ' is-done' : '') + '"' +
+        ' style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%"' +
+        ' title="' + esc((s.category || 'sponsor') + ' ' + fmtTime(s.start) + '\u2013' + fmtTime(s.end)) + '"></span>';
+    }).join('');
+    const rows = state.segments.map((s, i) =>
+      '<button class="segrow" data-jump="' + i + '">' +
+        '<span class="segtime">' + fmtTime(s.start) + '\u2013' + fmtTime(s.end) + '</span>' +
+        '<span class="segcat">' + esc(s.category || 'sponsor') + '</span>' +
+        '<span class="seggo">' + (state.seekStuck === i ? 'Seek ignored'
+          : state.skippedSegs.includes(i) ? 'Skipped' : 'Jump here') + '</span>' +
+      '</button>').join('');
+    return '<div class="sb"><div class="tl">' + bars + '<i class="head"></i></div>' +
+      '<div class="seglist">' + rows + '</div>' +
+      '<p class="datanote">' + STRIP_NOTE + '</p></div>';
+  }
+
+  function paintStrip() {
+    if (destroyed) return;
+    strip.innerHTML = state.segments.length ? stripInner() : '';
+  }
+
+  function drawHead(t) {
+    const head = strip.querySelector('.head');
+    if (!head) return;
+    const total = duration();
+    head.style.left = Math.max(0, Math.min(100, (t / total) * 100)).toFixed(2) + '%';
+  }
+
+  // One seek per segment at a time. If the player ignores it, the playhead stays inside the
+  // segment; after one retry the app says so instead of claiming a skip that never happened.
+  function skipAt(t, seek) {
+    if (!settings.sponsorBlock) return;
+
+    const previous = state.seek;
+    const was = previous ? state.segments[previous.i] : null;
+    if (previous && (!was || t < was.start || t >= was.end - 0.5)) {
+      state.seek = null;
+      if (state.seekStuck !== null) {
+        state.seekStuck = null;
+        paintStrip();
+        paintNote();
+      }
+    }
+
+    for (let i = 0; i < state.segments.length; i += 1) {
+      const segment = state.segments[i];
+      if (t < segment.start || t >= segment.end - 0.5) continue;
+
+      const now = Date.now();
+      const here = state.seek && state.seek.i === i;
+      if (here && now - state.seek.at < 1200) return;
+      if (here && state.seek.tries >= 2) {
+        if (state.seekStuck !== i) {
+          state.seekStuck = i;
+          paintStrip();
+          paintNote();
+          onNotice('The player ignored the seek \u00b7 press play, then jump again');
+        }
+        return;
+      }
+
+      state.seek = { i, at: now, tries: here ? state.seek.tries + 1 : 1 };
+      seek(segment.end + 0.15);
+
+      if (!state.skippedSegs.includes(i)) {
+        state.skippedSegs.push(i);
+        state.skipped += 1;
+        paintStrip();
+        paintNote();
+        onNotice('Skipped sponsor \u00b7 ' + fmtTime(segment.start) + '\u2013' + fmtTime(segment.end));
+      }
+      return;
+    }
+  }
+
+  strip.addEventListener('click', event => {
+    const button = event.target.closest('[data-jump]');
+    if (!button) return;
+    const segment = state.segments[Number(button.dataset.jump)];
+    if (!segment) return;
+    const target = Math.max(0, segment.start + 0.6);
+    const media = stage.querySelector('video');
+    if (media && typeof media.currentTime === 'number') { media.currentTime = target; onNotice('Jumped into the sponsor read'); return; }
+    if (yt && typeof yt.seekTo === 'function') { yt.seekTo(target, true); onNotice('Jumped into the sponsor read'); return; }
+    onNotice('The player is not ready yet \u2014 start it, then jump.');
+  });
+
+  fetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + encodeURIComponent(video.id))
+    .then(res => (res.status === 404 ? [] : res.json()))
+    .then(list => {
+      if (destroyed) return;
+      state.segments = (Array.isArray(list) ? list : []).map(s => ({ start: s.segment[0], end: s.segment[1], category: s.category }));
+      state.segState = state.segments.length ? 'ready' : 'none';
+      paintStrip();
+      paintNote();
+    })
+    .catch(() => {
+      if (destroyed) return;
+      state.segState = 'error';
+      paintNote();
+    });
+
+  // ---------- stage ----------
+  function showError(message, withRetry) {
+    stage.innerHTML = '<div class="frame"><span class="glyph">!</span><span class="note">' + esc(message) + '</span>' +
+      (withRetry ? '<button class="btn" data-act="retry">Ask again</button>' : '') +
+      '<button class="btn" data-act="use-youtube">Use the YouTube source</button></div>';
+  }
+
+  function startTick() {
+    stopTick();
+    ytTimer = setInterval(() => {
+      if (!yt || typeof yt.getCurrentTime !== 'function') return;
+      let t;
+      try { t = yt.getCurrentTime(); } catch { return; }
+      if (typeof t !== 'number' || !Number.isFinite(t)) return;
+      drawHead(t);
+      skipAt(t, seconds => { try { yt.seekTo(seconds, true); } catch { /* the player refused */ } });
+    }, 250);
+  }
+
+  function stopTick() {
+    if (ytTimer) { clearInterval(ytTimer); ytTimer = null; }
+  }
+
+  function mountYouTube() {
+    stage.innerHTML = '<div class="frame media"><div class="yt-host"></div></div>';
+    const host = stage.querySelector('.yt-host');
+    loadYouTubeApi().then(() => {
+      if (destroyed) return;
+      yt = new YT.Player(host, {
+        host: 'https://www.youtube-nocookie.com',
+        videoId: video.id,
+        playerVars: { rel: 0, playsinline: 1 },
+        events: {
+          onReady: () => {
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            const reported = typeof yt.getDuration === 'function' ? yt.getDuration() : 0;
+            if (typeof reported === 'number' && Number.isFinite(reported) && reported > 0) {
+              state.liveDur = reported;
+              paintStrip();
+            }
+            startTick();
+          },
+          onStateChange: event => {
+            if (event.data === 1 || event.data === 3) startTick();
+            else if (event.data === 0) stopTick();
+          }
+        }
+      });
+    });
+    // If youtube.com's script never arrives, a plain embed still shows the video; only the
+    // skip is lost, and that is said out loud rather than hidden.
+    fallbackTimer = setTimeout(() => {
+      if (destroyed || yt) return;
+      host.innerHTML = '<iframe class="video" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" ' +
+        'src="https://www.youtube-nocookie.com/embed/' + video.id + '?rel=0"></iframe>';
+      onNotice('Player API unavailable \u2014 playing the plain embed; skips will not fire here.');
+    }, 8000);
+  }
+
+  function setVideoSource(url) {
+    stage.innerHTML = '<div class="frame media"><video class="video" controls playsinline></video></div>';
+    const media = stage.querySelector('video');
+    media.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(media.duration) && media.duration > 0) { state.liveDur = media.duration; paintStrip(); }
+    });
+    media.addEventListener('timeupdate', () => {
+      drawHead(media.currentTime);
+      skipAt(media.currentTime, seconds => { media.currentTime = seconds; });
+    });
+    media.src = url;
+  }
+
+  function paintChain() {
+    if (!state.attempts.length) { chain.innerHTML = ''; return; }
+    const rows = state.attempts.map(a => {
+      const cls = a.state === 'ok' ? ' ok' : a.state === 'failed' ? ' failed' : a.state === 'skipped' ? ' skipped' : '';
+      const label = a.state === 'ok' ? 'used' : a.state === 'failed' ? 'said no'
+        : a.state === 'skipped' ? 'not asked' : a.state === 'trying' ? 'asking\u2026' : 'next';
+      const detail = a.note && a.state !== 'waiting' && a.state !== 'trying' ? ' \u2014 ' + esc(a.note) : '';
+      return '<div class="attempt' + cls + '"><span class="st"></span>' +
+        '<span class="host">' + esc(a.host) + '</span><span class="why">' + label + detail + '</span></div>';
+    }).join('');
+    const blocked = state.attempts.filter(a => a.state === 'failed' && upstreamBlock(a.note)).length;
+    chain.innerHTML = '<div class="attempts">' + rows + '</div>' +
+      (blocked
+        ? '<p class="datanote">Those refusals are the instances\u2019 own servers being challenged by YouTube \u2014 ' +
+          'not your connection, and not your browser. The instance could not fetch the video, so it had nothing to ' +
+          'pass on. The YouTube source plays directly in your browser; the local stream fetches on your machine.</p>'
+        : '');
+  }
+
+  async function mountPiped() {
+    state.attempts = [];
+    stage.innerHTML = '<div class="frame"><span class="note">Asking the instances for a stream\u2026</span></div>';
+
+    const hosts = pipedChain(settings);
+    let askable = hosts.filter(host => !deadHosts.has(host));
+    if (!askable.length) { deadHosts.clear(); askable = hosts.slice(); }
+    state.attempts = hosts.map(host => (deadHosts.has(host)
+      ? { host, state: 'skipped', note: 'failed earlier this session: ' + deadHosts.get(host) }
+      : { host, state: 'waiting', note: '' }));
+    paintChain();
+
+    for (const host of askable) {
+      const attempt = state.attempts.find(a => a.host === host);
+      if (!attempt) continue;
+      attempt.state = 'trying';
+      paintChain();
+      const result = await askInstance(host, video.id);
+      if (destroyed) return;
+      if (result.url) {
+        attempt.state = 'ok';
+        attempt.note = result.note;
+        lastGoodHost = host;
+        deadHosts.delete(host);
+        paintChain();
+        setVideoSource(result.url);
+        return;
+      }
+      attempt.state = 'failed';
+      attempt.note = result.note;
+      if (result.dead) deadHosts.set(host, result.note);
+      paintChain();
+    }
+
+    const blocked = state.attempts.some(a => a.state === 'failed' && upstreamBlock(a.note));
+    showError(blocked
+      ? 'YouTube refused each instance that answered \u2014 the block is on their server, not on your connection.'
+      : 'No instance returned a stream for this video. What each one said is listed below.', true);
+  }
+
+  async function mountLocal() {
+    if (!ytdlp) {
+      showError('yt-dlp is not installed on this machine, so the local source cannot resolve a stream.', false);
+      return;
+    }
+    stage.innerHTML = '<div class="frame"><span class="note">Asking yt-dlp on this machine\u2026</span></div>';
+    const res = await fetch('/api/stream?id=' + encodeURIComponent(video.id))
+      .then(r => r.json().catch(() => ({})))
+      .catch(() => ({}));
+    if (destroyed) return;
+    if (res.url) setVideoSource(res.url);
+    else showError(res.error || 'yt-dlp returned nothing.', false);
+  }
+
+  function mount() {
+    if (settings.player === 'piped') mountPiped();
+    else if (settings.player === 'local') mountLocal();
+    else mountYouTube();
+  }
+
+  el.addEventListener('click', event => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const act = button.dataset.act;
+    if (act === 'watch') onWatched(!video.watched);
+    else if (act === 'open') window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(video.id), '_blank', 'noopener');
+    else if (act === 'close') onClose();
+    else if (act === 'retry') mountPiped();
+    else if (act === 'use-youtube') onSwitchSource('youtube');
+  });
+
+  paintNote();
+  mount();
+
+  return {
+    // Marking watched from inside the player must not reload it, so the label is updated in
+    // place instead of rebuilding everything.
+    setWatched(watched) {
+      video.watched = watched;
+      const button = el.querySelector('[data-act="watch"]');
+      if (button) button.textContent = watched ? 'Mark unwatched' : 'Mark watched';
+    },
+    destroy() {
+      destroyed = true;
+      stopTick();
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (yt && typeof yt.destroy === 'function') { try { yt.destroy(); } catch { /* already gone */ } }
+      yt = null;
+      el.innerHTML = '';
+    }
+  };
+}

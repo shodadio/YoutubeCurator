@@ -1,0 +1,631 @@
+import { createPlayer, PIPED_FALLBACK } from './player.js';
+
+const $ = selector => document.querySelector(selector);
+const esc = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const state = {
+  tab: 'new',
+  q: '',
+  ch: null,
+  open: null,
+  data: null,
+  meta: {},
+  checking: false,
+  notice: '',
+  error: '',
+  pendingRestore: null,
+  pendingReset: false,
+  player: null
+};
+
+// ---------- talking to the server ----------
+async function api(path, { method = 'GET', body } = {}) {
+  // The server only takes JSON, which is also what keeps another site from posting to it.
+  const res = await fetch(path, {
+    method,
+    headers: method === 'GET' ? undefined : { 'content-type': 'application/json' },
+    body: method === 'GET' ? undefined : JSON.stringify(body || {})
+  });
+  let payload = {};
+  try { payload = await res.json(); } catch { /* an empty body is fine */ }
+  if (!res.ok) throw new Error(payload.error || 'The server answered ' + res.status + '.');
+  return payload;
+}
+
+// ---------- small helpers ----------
+function relTime(iso) {
+  if (!iso) return 'undated';
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return 'undated';
+  const minutes = Math.round((Date.now() - then) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return minutes + 'm';
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours + 'h';
+  const days = Math.round(hours / 24);
+  if (days < 7) return days + 'd';
+  return new Date(then).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+// "just now ago" is the kind of sentence a concatenation writes and a person never says.
+function ago(iso) {
+  const text = relTime(iso);
+  return text === 'just now' || text === 'undated' ? text : text + ' ago';
+}
+
+function dayKey(iso) {
+  const date = iso ? new Date(iso) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toDateString() : 'undated';
+}
+
+function dayLabel(key) {
+  if (key === 'undated') return 'Undated';
+  const date = new Date(key);
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 864e5);
+  if (date.toDateString() === today.toDateString()) return 'Today';
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+const chanOf = id => state.data.channels.find(c => c.id === id);
+
+function thumbStyle(channelId) {
+  const index = Math.max(0, state.data.channels.findIndex(c => c.id === channelId));
+  const hue = (196 + index * 41) % 360;
+  return 'background:linear-gradient(145deg,hsl(' + hue + ' 17% 30%),hsl(' + hue + ' 24% 15%))';
+}
+
+function newestPerChannel() {
+  const newest = new Map();
+  for (const video of state.data.videos) {
+    const current = newest.get(video.ch);
+    if (!current || Date.parse(video.published) > Date.parse(current.published)) newest.set(video.ch, video);
+  }
+  return Array.from(newest.values()).sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
+}
+
+function failures() {
+  return state.data.meta.feedErrors || [];
+}
+
+// ---------- rows ----------
+function rowHTML(video) {
+  const channel = chanOf(video.ch);
+  const open = state.open === video.id;
+  return '<div class="rowgroup">' +
+    '<button class="row' + (video.watched ? ' is-seen' : '') + (open ? ' is-open' : '') + '" data-open="' + esc(video.id) + '">' +
+      '<span class="thumb" style="' + thumbStyle(video.ch) + '">' +
+        '<span class="initial">' + esc((channel ? channel.name : '?').charAt(0)) + '</span>' +
+      '</span>' +
+      '<span>' +
+        '<span class="title">' + esc(video.title) + '</span>' +
+        '<span class="meta">' +
+          '<span class="ch">' + esc(channel ? channel.name : 'Unknown channel') + '</span>' +
+          '<span>\u00b7</span><span>' + ago(video.published) + '</span>' +
+          (video.watched ? '<span>\u00b7</span><span>watched</span>' : '') +
+        '</span>' +
+      '</span>' +
+    '</button>' +
+    (open ? '<div class="slot"></div>' : '') +
+  '</div>';
+}
+
+// ---------- New ----------
+function screenNew() {
+  const channels = state.data.channels;
+  if (!channels.length) {
+    return '<h1 class="screen-title">New</h1>' +
+      '<div class="empty"><h3>No channels yet</h3>' +
+      '<p>Quiet has no roster, so there is nothing to check. Import subscriptions.csv from Google ' +
+      'Takeout \u2014 it lives in YouTube and YouTube Music \u2192 subscriptions \u2014 or an OPML export.</p>' +
+      '<button class="quiet-link" data-goto="settings">Open settings \u2192</button></div>';
+  }
+
+  const unread = newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched));
+  const head = '<div class="screen-bar"><h1 class="screen-title">New</h1>' +
+    (unread.length ? '<button class="quiet-link" data-markall="1">Mark all watched</button>' : '') + '</div>';
+
+  if (state.checking) {
+    return head + '<div class="empty"><h3>Checking</h3>' +
+      '<p>Asking ' + channels.length + ' channel' + (channels.length === 1 ? '' : 's') + ' for anything new. ' +
+      'One request each, right now.</p></div>';
+  }
+
+  const failed = failures();
+  const failureLine = failed.length
+    ? '<p class="datanote">' + failed.length + ' of ' + channels.length +
+      ' channels could not be checked just now. They are listed in settings.</p>'
+    : '';
+
+  if (!unread.length) {
+    return head + '<div class="empty"><h3>Nothing new</h3>' +
+      '<p>You are caught up. ' + channels.length + ' channels were checked ' +
+      (state.data.meta.lastChecked ? ago(state.data.meta.lastChecked) : 'on this visit') +
+      ' and none of them posted anything you have not seen.</p>' +
+      failureLine + '</div>';
+  }
+
+  return head +
+    '<p class="screen-sub">' + unread.length + ' of your ' + channels.length +
+    ' channels have something you have not watched. One row each \u2014 the newest thing they made.</p>' +
+    failureLine +
+    '<div class="list">' + unread.map(rowHTML).join('') + '</div>';
+}
+
+// ---------- All ----------
+function screenAll() {
+  const settings = state.data.settings;
+  const channels = state.data.channels;
+  const visible = state.data.videos.filter(video => {
+    if (settings.hideWatched && video.watched) return false;
+    if (state.ch && video.ch !== state.ch) return false;
+    if (state.q) {
+      const channel = chanOf(video.ch);
+      const hay = (video.title + ' ' + (channel ? channel.name : '')).toLowerCase();
+      if (!hay.includes(state.q.toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  const chips = ['<button class="chip" data-ch="" aria-pressed="' + (state.ch === null) + '">All channels</button>']
+    .concat(channels.map(c => '<button class="chip" data-ch="' + esc(c.id) + '" aria-pressed="' + (state.ch === c.id) + '">' + esc(c.name) + '</button>'))
+    .join('');
+
+  const head = '<div class="screen-bar"><h1 class="screen-title">Everything</h1>' +
+    '<span class="dateline">' + visible.length + ' videos \u00b7 ' + channels.length + ' channels</span></div>' +
+    '<div class="tools"><input class="search" id="search" type="search" placeholder="Search titles and channels" ' +
+    'value="' + esc(state.q) + '" aria-label="Search titles and channels" /></div>' +
+    '<div class="chips">' + chips + '</div>';
+
+  if (!visible.length) {
+    if (!state.data.videos.length) {
+      return head + '<div class="empty"><h3>Nothing stored yet</h3>' +
+        '<p>No videos have been stored. Add channels in settings, then let Quiet check them once.</p></div>';
+    }
+    return head + '<div class="empty"><h3>Nothing matches</h3>' +
+      '<p>No stored video matches this filter. Clear the search or pick another channel.</p>' +
+      '<button class="quiet-link" data-clear="1">Clear filters</button></div>';
+  }
+
+  let lastDay = null;
+  let body = '';
+  for (const video of visible) {
+    const key = dayKey(video.published);
+    if (key !== lastDay) {
+      body += '<div class="day"><span>' + dayLabel(key) + '</span><i></i></div>';
+      lastDay = key;
+    }
+    body += rowHTML(video);
+  }
+  return head + '<div class="list" style="border-top:0;margin-top:6px">' + body + '</div>';
+}
+
+// ---------- Settings ----------
+function failuresList() {
+  const failed = failures();
+  if (!failed.length) return '';
+  return '<ul class="failures">' + failed.map(f => {
+    const channel = chanOf(f.ch);
+    return '<li>' + esc(channel ? channel.name : f.ch) + ' <span class="why">\u2014 ' + esc(f.message) + '</span></li>';
+  }).join('') + '</ul>';
+}
+
+function screenSettings() {
+  const s = state.data.settings;
+  const channels = state.data.channels;
+  const rows = channels.map(c =>
+    '<div class="chanrow"><span><span class="nm">' + esc(c.name) + '</span>' +
+      '<span class="hd">' + esc(c.handle || c.id) + '</span></span>' +
+      '<button class="rm" data-remove="' + esc(c.id) + '">Remove</button></div>').join('');
+
+  return '<h1 class="screen-title">Settings</h1>' +
+    '<p class="screen-sub">Everything the app does that you might not want it to.</p>' +
+
+    '<section class="section"><h2>Watching</h2>' +
+      '<div class="setrow"><div><div class="label">Hide watched</div>' +
+        '<div class="sub">A video you mark watched leaves the list and does not come back.</div></div>' +
+        '<button class="switch" role="switch" aria-checked="' + s.hideWatched + '" data-set="hideWatched" aria-label="Hide watched"></button></div>' +
+    '</section>' +
+
+    '<section class="section"><h2>Checking for new videos</h2>' +
+      '<div class="setrow"><div><div class="label">Refresh when I open the app</div>' +
+        '<div class="sub">One request per channel, only when you open it. Nothing runs in the background, ever.</div></div>' +
+        '<button class="switch" role="switch" aria-checked="' + s.refreshOnOpen + '" data-set="refreshOnOpen" aria-label="Refresh when I open the app"></button></div>' +
+      '<div class="setrow"><div><div class="label">Channels</div>' +
+        '<div class="sub">' + channels.length + ' in your roster. Import replaces the roster; videos already stored are kept.</div></div>' +
+        '<button class="btn" data-import="1">Import</button>' +
+        '<input class="file" id="roster-file" type="file" accept=".csv,.opml,text/csv,text/plain,text/xml" /></div>' +
+      '<p class="datanote">' + (state.data.meta.lastChecked
+        ? 'Last checked ' + ago(state.data.meta.lastChecked) + '.'
+        : 'Nothing has been checked yet.') + '</p>' +
+      failuresList() +
+    '</section>' +
+
+    '<section class="section"><h2>Playback</h2>' +
+      '<p class="hint">Where the picture comes from. The ad-free sources never ask YouTube for an ad-bearing player, so there is nothing to block.</p>' +
+      '<div class="chips" style="margin-top:10px">' +
+        [['youtube', 'YouTube'], ['piped', 'Piped instance'], ['local', 'Local stream']]
+          .map(([value, label]) => '<button class="chip" data-source="' + value + '" aria-pressed="' + (s.player === value) + '">' + label + '</button>')
+          .join('') +
+      '</div>' +
+      '<p class="datanote">' + playerNote(s.player) + '</p>' +
+      (s.player === 'piped'
+        ? '<div class="tools"><input class="search" id="piped-api" value="' + esc(s.pipedApi) + '" aria-label="Piped API instance" /></div>' +
+          '<p class="datanote">One instance failing is expected, so the rest are tried in turn: <b>' +
+          esc([s.pipedApi].concat(PIPED_FALLBACK.filter(host => host !== s.pipedApi)).join(' \u2192 ')) + '</b>. The last one that worked ' +
+          'is tried next, and a host that fails outright is left alone until you reload.</p>'
+        : '') +
+      (s.player === 'local' && !state.meta.ytdlp
+        ? '<p class="datanote error">yt-dlp was not found on this machine, so the local source cannot resolve a stream. ' +
+          'Install it, or use one of the other two sources.</p>'
+        : '') +
+      '<div class="setrow" style="margin-top:6px"><div><div class="label">Skip sponsor segments</div>' +
+        '<div class="sub">SponsorBlock, looked up by video id. Skips the in-video sponsor read \u2014 not YouTube\u2019s ads.</div></div>' +
+        '<button class="switch" role="switch" aria-checked="' + s.sponsorBlock + '" data-set="sponsorBlock" aria-label="Skip sponsor segments"></button></div>' +
+    '</section>' +
+
+    '<section class="section"><h2>Your data</h2>' +
+      '<p class="hint">The roster, the videos and these settings are one JSON file on this machine, in ' +
+        '<code>data/quiet.json</code>. Keep a copy and you can bring it back, or move it to another computer.</p>' +
+      '<div class="actions">' +
+        '<button class="btn primary" data-export="1">Export a copy</button>' +
+        '<button class="btn" data-restore="1">Restore from a backup</button>' +
+        '<input class="file" id="restore-file" type="file" accept="application/json,.json" />' +
+      '</div>' +
+      (state.error ? '<p class="datanote error" role="alert">' + esc(state.error) + '</p>' : '') +
+      (state.notice ? '<p class="datanote" role="status">' + esc(state.notice) + '</p>' : '') +
+      restorePrompt() +
+    '</section>' +
+
+    '<section class="section"><h2>Roster</h2>' +
+      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in Everything.</p>' +
+      (channels.length ? rows : '<p class="hint">No channels yet. Import subscriptions.csv, or add one by hand later.</p>') +
+    '</section>' +
+
+    '<section class="section danger"><h2>Danger</h2>' +
+      '<p class="hint">Erasing is immediate and there is no way back. Export a copy first if there is any doubt.</p>' +
+      '<div class="actions"><button class="btn danger" data-reset="1">Reset to factory settings</button></div>' +
+      resetPrompt() +
+    '</section>';
+}
+
+function playerNote(source) {
+  if (source === 'youtube') return 'YouTube\u2019s own embed. Ads play, and the private mode sends no cookies. SponsorBlock reads the playhead from the player\u2019s own API and seeks past the read.';
+  if (source === 'piped') return 'A Piped instance resolves the stream and serves it: no ads, no YouTube player. Public instances come and go, so one failing is expected \u2014 the next on the list is tried automatically.';
+  return 'The stream is resolved on this machine with yt-dlp and played directly, so there is no ad-bearing player at all.';
+}
+
+function restorePrompt() {
+  const pending = state.pendingRestore;
+  if (!pending) return '';
+  const when = pending.exportedAt ? new Date(pending.exportedAt).toLocaleString() : 'a backup with no date';
+  return '<div class="confirm"><p><b>Replace this library?</b> The roster, the videos and the settings here ' +
+    'are replaced by ' + esc(when) + ' \u2014 ' + pending.channels + ' channels and ' + pending.videos +
+    ' videos. It replaces rather than merges, and this cannot be undone.</p>' +
+    '<div class="actions" style="margin-top:0">' +
+      '<button class="btn primary" data-apply-restore="1">Replace with the backup</button>' +
+      '<button class="btn" data-cancel-restore="1">Keep this library</button>' +
+    '</div></div>';
+}
+
+function resetPrompt() {
+  if (!state.pendingReset) return '';
+  return '<div class="confirm danger"><p><b>Erase everything?</b> The roster (' + state.data.channels.length +
+    ' channels), the ' + state.data.videos.length + ' videos it has seen, your watched marks and these ' +
+    'settings are deleted from <code>data/quiet.json</code>. A copy you already exported is a file on your ' +
+    'disk and is not touched. This cannot be undone.</p>' +
+    '<div class="actions" style="margin-top:0">' +
+      '<button class="btn danger" data-apply-reset="1">Erase everything</button>' +
+      '<button class="btn" data-cancel-reset="1">Keep my data</button>' +
+    '</div></div>';
+}
+
+// ---------- paint ----------
+function updateChrome() {
+  const unread = state.data.channels.length
+    ? newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched)).length
+    : 0;
+  $('#count-new').textContent = unread ? '\u00b7 ' + unread : '';
+  $('#dateline').textContent = state.data.channels.length
+    ? state.data.channels.length + ' channels' +
+      (state.data.meta.lastChecked ? ' \u00b7 checked ' + ago(state.data.meta.lastChecked) : '')
+    : 'No channels yet';
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab));
+  });
+}
+
+function render() {
+  if (!state.data) return;
+  $('#view').innerHTML = state.tab === 'new' ? screenNew()
+    : state.tab === 'all' ? screenAll()
+    : screenSettings();
+
+  updateChrome();
+
+  const search = $('#search');
+  if (search && document.activeElement !== search) search.value = state.q;
+
+  mountSlot();
+}
+
+function mountSlot() {
+  if (state.player) { state.player.destroy(); state.player = null; }
+  const slot = $('.slot');
+  if (!slot) return;
+  const video = state.data.videos.find(v => v.id === state.open);
+  if (!video) return;
+  state.player = createPlayer({
+    el: slot,
+    video,
+    settings: state.data.settings,
+    ytdlp: state.meta.ytdlp,
+    onWatched: watched => saveWatched(video.id, watched),
+    onClose: () => { state.open = null; render(); },
+    onNotice: toast,
+    onSwitchSource: source => saveSettings({ player: source })
+  });
+}
+
+let toastTimer = null;
+function toast(message) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+// ---------- actions ----------
+async function saveWatched(id, watched) {
+  try {
+    const res = await api('/api/watched', { method: 'POST', body: { id, watched } });
+    state.data = res.data;
+    const staysOpen = state.open === id && !(watched && state.data.settings.hideWatched);
+    if (!staysOpen) {
+      if (state.open === id) state.open = null;
+      render();
+    } else if (state.player && typeof state.player.setWatched === 'function') {
+      state.player.setWatched(watched);
+      updateChrome();
+    } else {
+      render();
+    }
+    toast(watched ? 'Marked watched' : 'Marked unwatched');
+  } catch (error) { toast(error.message); }
+}
+
+async function saveSettings(patch) {
+  try {
+    const res = await api('/api/settings', { method: 'POST', body: patch });
+    state.data = res.data;
+    render();
+  } catch (error) { toast(error.message); }
+}
+
+async function check() {
+  if (state.checking || !state.data.channels.length) return;
+  state.checking = true;
+  state.error = '';
+  render();
+  try {
+    const res = await api('/api/refresh', { method: 'POST' });
+    state.data = res.data;
+    const failed = res.report.errors.length;
+    if (res.report.added) toast(res.report.added + ' new video' + (res.report.added === 1 ? '' : 's'));
+    else if (failed) toast(failed + ' of ' + state.data.channels.length + ' channels could not be checked');
+    else toast('Nothing new');
+  } catch (error) {
+    state.error = error.message;
+    toast(error.message);
+  }
+  state.checking = false;
+  render();
+}
+
+async function importRoster(file) {
+  try {
+    const text = await file.text();
+    const res = await api('/api/roster', { method: 'POST', body: { text, filename: file.name } });
+    state.data = res.data;
+    state.open = null;
+    state.error = '';
+    state.notice = 'Imported ' + res.report.channels + ' channels' +
+      (res.report.skipped ? '; ' + res.report.skipped + ' rows had no channel id and were skipped.' : '.');
+    render();
+    toast('Imported ' + res.report.channels + ' channels');
+    if (state.data.settings.refreshOnOpen) check();
+  } catch (error) {
+    state.error = error.message;
+    toast(error.message);
+    render();
+  }
+}
+
+async function applyRestore() {
+  const pending = state.pendingRestore;
+  if (!pending) return;
+  try {
+    const res = await api('/api/import', { method: 'POST', body: { text: pending.text } });
+    state.data = res.data;
+    state.open = null;
+    state.pendingRestore = null;
+    state.notice = 'Restored ' + res.data.channels.length + ' channels and ' + res.data.videos.length + ' videos.';
+    state.error = '';
+    render();
+    toast('Backup restored');
+  } catch (error) {
+    state.error = error.message;
+    toast(error.message);
+    render();
+  }
+}
+
+async function applyReset() {
+  try {
+    const res = await api('/api/reset', { method: 'POST' });
+    state.data = res.data;
+    state.open = null;
+    state.pendingReset = false;
+    state.pendingRestore = null;
+    state.notice = '';
+    state.error = '';
+    state.tab = 'new';
+    render();
+    toast('Everything erased');
+  } catch (error) { toast(error.message); }
+}
+
+// ---------- events ----------
+document.addEventListener('click', event => {
+  const tab = event.target.closest('.tab');
+  if (tab) { state.tab = tab.dataset.tab; state.open = null; render(); return; }
+
+  const row = event.target.closest('[data-open]');
+  if (row) {
+    const id = row.dataset.open;
+    state.open = state.open === id ? null : id;
+    render();
+    return;
+  }
+
+  const markall = event.target.closest('[data-markall]');
+  if (markall) {
+    const ids = newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched)).map(v => v.id);
+    api('/api/watched-all', { method: 'POST', body: { ids } })
+      .then(res => { state.data = res.data; state.open = null; render(); toast('Marked ' + ids.length + ' watched'); })
+      .catch(error => toast(error.message));
+    return;
+  }
+
+  const chip = event.target.closest('[data-ch]');
+  if (chip) { state.ch = chip.dataset.ch || null; render(); return; }
+
+  const clear = event.target.closest('[data-clear]');
+  if (clear) { state.q = ''; state.ch = null; render(); return; }
+
+  const goto = event.target.closest('[data-goto]');
+  if (goto) { state.tab = goto.dataset.goto; render(); return; }
+
+  const toggle = event.target.closest('[data-set]');
+  if (toggle) {
+    const key = toggle.dataset.set;
+    saveSettings({ [key]: !state.data.settings[key] });
+    return;
+  }
+
+  const source = event.target.closest('[data-source]');
+  if (source) { saveSettings({ player: source.dataset.source }); return; }
+
+  const importButton = event.target.closest('[data-import]');
+  if (importButton) { const input = $('#roster-file'); if (input) input.click(); return; }
+
+  const exportButton = event.target.closest('[data-export]');
+  if (exportButton) { window.location.href = '/api/export'; return; }
+
+  const restoreButton = event.target.closest('[data-restore]');
+  if (restoreButton) { const input = $('#restore-file'); if (input) input.click(); return; }
+
+  const applyRestoreButton = event.target.closest('[data-apply-restore]');
+  if (applyRestoreButton) { applyRestore(); return; }
+
+  const cancelRestore = event.target.closest('[data-cancel-restore]');
+  if (cancelRestore) { state.pendingRestore = null; state.notice = 'Restore cancelled \u2014 nothing changed.'; render(); return; }
+
+  const reset = event.target.closest('[data-reset]');
+  if (reset) { state.pendingReset = true; state.pendingRestore = null; render(); return; }
+
+  const applyResetButton = event.target.closest('[data-apply-reset]');
+  if (applyResetButton) { applyReset(); return; }
+
+  const cancelReset = event.target.closest('[data-cancel-reset]');
+  if (cancelReset) { state.pendingReset = false; render(); return; }
+
+  const remove = event.target.closest('[data-remove]');
+  if (remove) {
+    api('/api/channels/remove', { method: 'POST', body: { id: remove.dataset.remove } })
+      .then(res => {
+        state.data = res.data;
+        if (state.ch === remove.dataset.remove) state.ch = null;
+        state.open = null;
+        render();
+        toast('Channel removed');
+      })
+      .catch(error => toast(error.message));
+  }
+});
+
+document.addEventListener('input', event => {
+  if (event.target.id === 'search') {
+    state.q = event.target.value;
+    const position = event.target.selectionStart;
+    render();
+    const search = $('#search');
+    if (search) { search.focus(); search.setSelectionRange(position, position); }
+  }
+});
+
+document.addEventListener('change', async event => {
+  if (event.target.id === 'piped-api') {
+    const value = event.target.value.trim();
+    if (value && /^[a-z0-9.-]{3,253}$/i.test(value)) saveSettings({ pipedApi: value });
+    else if (value) toast('That does not look like a host name');
+    return;
+  }
+
+  if (event.target.id === 'roster-file') {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (file) importRoster(file);
+    return;
+  }
+
+  if (event.target.id === 'restore-file') {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let parsed;
+      try { parsed = JSON.parse(text); } catch { throw new Error('That file is not valid JSON, so it is not a Quiet backup.'); }
+      if (!parsed || parsed.app !== 'quiet') throw new Error('That file was not written by Quiet.');
+      if (!parsed.data || !Array.isArray(parsed.data.channels) || !Array.isArray(parsed.data.videos)) {
+        throw new Error('That backup carries no library to restore.');
+      }
+      state.pendingRestore = {
+        text,
+        channels: parsed.data.channels.length,
+        videos: parsed.data.videos.length,
+        exportedAt: typeof parsed.exportedAt === 'string' ? Date.parse(parsed.exportedAt) : 0
+      };
+      state.error = '';
+      state.notice = '';
+      render();
+    } catch (error) {
+      state.pendingRestore = null;
+      state.error = error.message;
+      render();
+      toast(error.message);
+    }
+  }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && state.open) { state.open = null; render(); }
+});
+
+// ---------- boot ----------
+(async function boot() {
+  try {
+    const res = await api('/api/state');
+    state.data = res.data;
+    state.meta = res.meta;
+    if (res.meta.storeError) state.error = res.meta.storeError;
+    render();
+    if (state.data.settings.refreshOnOpen && state.data.channels.length) check();
+  } catch (error) {
+    state.error = error.message;
+    $('#view').innerHTML = '<div class="empty"><h3>Quiet could not start</h3><p>' + esc(error.message) + '</p></div>';
+  }
+})();

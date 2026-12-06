@@ -1,0 +1,50 @@
+# Quiet
+
+A personal YouTube subscriptions reader. It shows what your channels have posted, in order,
+with no recommendations, no accounts and no API keys.
+
+## Run it
+
+```sh
+node server/index.js          # or: npm start
+```
+
+Then open <http://localhost:4173>. Node 20 or newer; there are no dependencies to install.
+
+The library lives in `data/quiet.json` next to the app. Delete it — or use Settings → Danger —
+to start again.
+
+## Where the videos come from
+
+Each channel on your roster is read once per check, from YouTube's own Atom feed
+(`youtube.com/feeds/videos.xml?channel_id=…`). It returns the channel's newest fifteen videos.
+Nothing is polled in the background: a check happens when you open the app, if you have left
+"Refresh when I open the app" on.
+
+## Your roster
+
+Settings → Checking → Import takes `subscriptions.csv` from Google Takeout
+(YouTube and YouTube Music → subscriptions → subscriptions.csv), or an OPML export. Importing
+replaces the roster; videos already stored are kept.
+
+## The three players
+
+- **YouTube** — the private embed, which plays ads.
+- **Piped** — a public instance resolves the stream, so no ad-bearing player. Public instances
+  are frequently refused by YouTube; Quiet tries a list of them and tells you what each said.
+- **Local** — `yt-dlp` resolves the stream on this machine and the browser plays it directly.
+  Put `yt-dlp` on your PATH; without it the app says so instead of failing silently.
+
+SponsorBlock segments are looked up by video id and skipped in the player, including on the
+YouTube source.
+
+## Backup
+
+Settings → Your data exports a single JSON file and restores it. A restore replaces what is
+here rather than merging; a damaged or unknown file is refused.
+
+## Tests
+
+```sh
+npm test
+```

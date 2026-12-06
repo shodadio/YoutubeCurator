@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { normalise, emptyState, mergeVideos, loadStore, saveStore, storePath } from '../server/store.js';
+
+const A = 'UCXuqSBlHAE6Xw-yeJA0Tunw';
+const B = 'UCBJycsmduvYEL83R_U4JriQ';
+
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiet-store-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function video(id, ch, published) {
+  return { id, ch, title: 'Video ' + id, published, watched: false };
+}
+
+test('a missing store is an empty one, not an error', t => {
+  const dir = tempDir(t) + '/nothing-here';
+  const { data, fresh } = loadStore(dir);
+  assert.equal(fresh, true);
+  assert.deepEqual(data.channels, []);
+});
+
+test('the store round-trips through disk', t => {
+  const dir = tempDir(t);
+  const data = emptyState();
+  data.channels = [{ id: A, name: 'Linus Tech Tips', handle: '@LinusTechTips' }];
+  data.videos = [video('aaaaaaaaaaa', A, '2026-12-05T18:00:00.000Z')];
+  data.settings.hideWatched = false;
+  saveStore(dir, data);
+  assert.equal(loadStore(dir).data.videos.length, 1);
+  assert.equal(loadStore(dir).data.channels[0].name, 'Linus Tech Tips');
+  assert.equal(loadStore(dir).data.settings.hideWatched, false);
+});
+
+test('a damaged store is set aside rather than silently replaced', t => {
+  const dir = tempDir(t);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(storePath(dir), '{ this is not json');
+  const { data, error } = loadStore(dir);
+  assert.deepEqual(data.channels, []);
+  assert.match(error, /set aside/);
+  const aside = fs.readdirSync(dir).filter(name => name.includes('corrupt'));
+  assert.equal(aside.length, 1);
+});
+
+test('bad rows are dropped instead of becoming broken screen entries', () => {
+  const cleaned = normalise({
+    channels: [{ id: 'nope' }, { id: A, name: 'Good' }, { id: A, name: 'Duplicate' }],
+    videos: [{ id: 'short' }, { id: 'aaaaaaaaaaa', ch: A, title: 'Fine', published: '2026-12-05T18:00:00Z' }],
+    settings: { player: 'vimeo', pipedApi: '!!!', hideWatched: 'yes' },
+    meta: {}
+  });
+  assert.equal(cleaned.channels.length, 1);
+  assert.equal(cleaned.videos.length, 1);
+  assert.equal(cleaned.settings.player, 'youtube');
+  assert.equal(cleaned.settings.pipedApi, 'api.piped.private.coffee');
+  assert.equal(cleaned.settings.hideWatched, true);
+});
+
+test('merging keeps watched marks and counts only genuinely new videos', () => {
+  const existing = [video('aaaaaaaaaaa', A, '2026-12-01T00:00:00.000Z')];
+  existing[0].watched = true;
+  const incoming = [
+    video('aaaaaaaaaaa', A, '2026-12-01T00:00:00.000Z'),
+    video('bbbbbbbbbbb', A, '2026-12-05T00:00:00.000Z')
+  ];
+  const merged = mergeVideos(existing, incoming);
+  assert.equal(merged.added, 1);
+  assert.equal(merged.videos.length, 2);
+  assert.equal(merged.videos.find(v => v.id === 'aaaaaaaaaaa').watched, true);
+  assert.equal(merged.videos[0].id, 'bbbbbbbbbbb', 'newest first');
+});
+
+test('a channel keeps at most its newest fifteen', () => {
+  const incoming = Array.from({ length: 20 }, (_, i) =>
+    video('a' + String(i).padStart(10, '0'), A, new Date(Date.UTC(2026, 11, 1 + i)).toISOString()));
+  const merged = mergeVideos([], incoming);
+  assert.equal(merged.videos.length, 15);
+  assert.equal(merged.videos[0].id, 'a0000000019', 'the newest fifteen are kept');
+  assert.equal(merged.videos.some(v => v.id === 'a0000000000'), false, 'the oldest five are dropped');
+});
+
+test('two channels are capped separately', () => {
+  const make = (ch, prefix) => Array.from({ length: 20 }, (_, i) =>
+    video(prefix + String(i).padStart(10, '0'), ch, new Date(Date.UTC(2026, 11, 1 + i)).toISOString()));
+  const merged = mergeVideos([], make(A, 'a').concat(make(B, 'b')));
+  assert.equal(merged.videos.filter(v => v.ch === A).length, 15);
+  assert.equal(merged.videos.filter(v => v.ch === B).length, 15);
+});

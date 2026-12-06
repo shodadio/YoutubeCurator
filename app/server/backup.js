@@ -1,0 +1,70 @@
+// { app, version, exportedAt, data } — the same envelope as Thenewscurator. Validation is
+// deliberately strict: a half-understood file is refused rather than merged, so a restore can
+// never silently drop part of a library.
+import { normalise } from './store.js';
+
+export const BACKUP_APP = 'quiet';
+export const BACKUP_VERSION = 1;
+
+export function buildBackup(data, now = new Date()) {
+  return {
+    app: BACKUP_APP,
+    version: BACKUP_VERSION,
+    exportedAt: now.toISOString(),
+    data: {
+      channels: data.channels.map(c => ({ id: c.id, name: c.name, handle: c.handle })),
+      videos: data.videos.map(v => ({
+        id: v.id, ch: v.ch, title: v.title, published: v.published, watched: v.watched === true
+      })),
+      settings: Object.assign({}, data.settings)
+    }
+  };
+}
+
+export function readBackup(text) {
+  let value;
+  try { value = JSON.parse(text); }
+  catch { return { ok: false, error: 'That file is not valid JSON, so it is not a Quiet backup.' }; }
+
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, error: 'That file is not a Quiet backup.' };
+  }
+  if (value.app !== BACKUP_APP) return { ok: false, error: 'That file was not written by Quiet.' };
+
+  const version = typeof value.version === 'number' ? value.version : NaN;
+  if (!Number.isFinite(version) || version < 1) {
+    return { ok: false, error: 'That backup does not say which version wrote it.' };
+  }
+  if (version > BACKUP_VERSION) {
+    return { ok: false, error: 'That backup was written by a newer version of Quiet. Update the app, then restore it.' };
+  }
+
+  const data = value.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { ok: false, error: 'That backup carries no library to restore.' };
+  }
+  if (!Array.isArray(data.channels) || !Array.isArray(data.videos)) {
+    return { ok: false, error: 'That backup carries no roster to restore.' };
+  }
+
+  // The shared normaliser rejects bad rows, so a damaged file must be caught here rather than
+  // quietly restored with entries missing.
+  const cleaned = normalise({
+    channels: data.channels,
+    videos: data.videos,
+    settings: data.settings,
+    meta: { lastChecked: '', feedErrors: [] }
+  });
+  if (cleaned.channels.length !== data.channels.length) {
+    return { ok: false, error: 'The backup\u2019s channel list is damaged, so the file was not restored.' };
+  }
+  if (cleaned.videos.length !== data.videos.length) {
+    return { ok: false, error: 'The backup\u2019s video list is damaged, so the file was not restored.' };
+  }
+  if (!cleaned.channels.length && !cleaned.videos.length) {
+    return { ok: false, error: 'That backup holds no roster and no videos.' };
+  }
+
+  const exportedAt = typeof value.exportedAt === 'string' ? Date.parse(value.exportedAt) : NaN;
+  return { ok: true, data: cleaned, exportedAt: Number.isFinite(exportedAt) ? exportedAt : 0 };
+}

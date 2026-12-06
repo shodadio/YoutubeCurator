@@ -1,0 +1,60 @@
+// The local source: yt-dlp asks YouTube for a stream URL from this machine, and the browser
+// plays it directly. No iframe, so there is no ad-bearing player to block.
+import { spawn } from 'node:child_process';
+import { isVideoId } from './common.js';
+
+export function ytdlpAvailable(bin = 'yt-dlp') {
+  return new Promise(resolve => {
+    let child;
+    try { child = spawn(bin, ['--version']); }
+    catch { resolve(false); return; }
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } resolve(false); }, 4000);
+    child.on('error', () => { clearTimeout(timer); resolve(false); });
+    child.on('close', code => { clearTimeout(timer); resolve(code === 0); });
+  });
+}
+
+export function resolveStream(id, { bin = 'yt-dlp', timeout = 20000 } = {}) {
+  if (!isVideoId(id)) {
+    return Promise.resolve({ error: 'That is not a video id.', code: 'bad-id' });
+  }
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = value => { if (!settled) { settled = true; resolve(value); } };
+    let child;
+    try {
+      child = spawn(bin, [
+        '--extractor-args', 'youtube:player_client=web_embedded',
+        '-g', '-f', 'best[ext=mp4]/best',
+        'https://youtu.be/' + id
+      ]);
+    } catch {
+      finish({ error: 'yt-dlp is not installed (or not on PATH)', code: 'missing' });
+      return;
+    }
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+      finish({ error: 'yt-dlp took longer than ' + Math.round(timeout / 1000) + 's', code: 'timeout' });
+    }, timeout);
+    child.on('error', error => {
+      clearTimeout(timer);
+      finish({
+        error: error.code === 'ENOENT'
+          ? 'yt-dlp is not installed (or not on PATH)'
+          : 'yt-dlp could not be started',
+        code: 'missing'
+      });
+    });
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.stderr.on('data', chunk => { err += chunk; });
+    child.on('close', code => {
+      clearTimeout(timer);
+      const url = out.split('\n').map(line => line.trim()).find(line => /^https?:\/\//.test(line));
+      if (code === 0 && url) { finish({ url }); return; }
+      const last = err.trim().split('\n').filter(Boolean).pop() || 'yt-dlp returned nothing';
+      finish({ error: last.slice(0, 300), code: 'failed' });
+    });
+  });
+}

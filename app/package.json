@@ -1,0 +1,14 @@
+{
+  "name": "quiet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A personal YouTube subscriptions reader. No account, no keys, no algorithm.",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
