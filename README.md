@@ -22,7 +22,8 @@ start again.
 ## The three screens
 
 - **New** — only the newest video from each channel, so a quiet subscription list stays quiet.
-- **All** — everything known, in chronological order, with watched marks.
+- **All** — everything known, in chronological order, with watched marks. Search filters
+titles and channels; one *All channels* button opens a searchable list of the roster.
 - **Settings** — roster import, which player to use, SponsorBlock, auto-roll (play the next
   video when one ends), export/restore, and the danger zone.
 

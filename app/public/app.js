@@ -7,6 +7,8 @@ const state = {
   tab: 'new',
   q: '',
   ch: null,
+  sheet: false,
+  sheetQ: '',
   open: null,
   data: null,
   meta: {},
@@ -182,28 +184,39 @@ function nextIdFor(id) {
 }
 
 function screenAll() {
-  const settings = state.data.settings;
   const channels = state.data.channels;
   const visible = visibleVideos();
 
-  const chips = ['<button class="chip" data-ch="" aria-pressed="' + (state.ch === null) + '">All channels</button>']
-    .concat(channels.map(c => '<button class="chip" data-ch="' + esc(c.id) + '" aria-pressed="' + (state.ch === c.id) + '">' + esc(c.name) + '</button>'))
-    .join('');
+  const active = state.ch ? chanOf(state.ch) : null;
+  // One trigger instead of 166 chips: the list opens as a searchable sheet, and the button
+  // itself carries the filter, so the reading column is never pushed down by the roster.
+  const sheet = channelSheet();
 
   const head = '<div class="screen-bar"><h1 class="screen-title">Everything</h1>' +
     '<span class="dateline">' + visible.length + ' videos \u00b7 ' + channels.length + ' channels</span></div>' +
     '<div class="tools"><input class="search" id="search" type="search" placeholder="Search titles and channels" ' +
     'value="' + esc(state.q) + '" aria-label="Search titles and channels" /></div>' +
-    '<div class="chips">' + chips + '</div>';
+    '<div class="chanbar">' +
+      '<button class="chanpick' + (active ? ' is-on' : '') + '" data-sheet="1" aria-haspopup="dialog" ' +
+      'aria-expanded="' + (state.sheet ? 'true' : 'false') + '">' +
+        '<span>' + esc(active ? active.name : 'All channels') + '</span>' +
+        '<svg class="chanpick-i" viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">' +
+          '<path d="M1 1.5 6 6.5l5-5" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+          'stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      '</button>' +
+      (active
+        ? '<button class="quiet-link" data-ch="">Show all channels</button>'
+        : '<span class="dateline">' + channels.length + '</span>') +
+    '</div>';
 
   if (!visible.length) {
     if (!state.data.videos.length) {
       return head + '<div class="empty"><h3>Nothing stored yet</h3>' +
-        '<p>No videos have been stored. Add channels in settings, then let Quiet check them once.</p></div>';
+        '<p>No videos have been stored. Add channels in settings, then let Quiet check them once.</p></div>' + sheet;
     }
     return head + '<div class="empty"><h3>Nothing matches</h3>' +
       '<p>No stored video matches this filter. Clear the search or pick another channel.</p>' +
-      '<button class="quiet-link" data-clear="1">Clear filters</button></div>';
+      '<button class="quiet-link" data-clear="1">Clear filters</button></div>' + sheet;
   }
 
   let lastDay = null;
@@ -216,7 +229,59 @@ function screenAll() {
     }
     body += rowHTML(video);
   }
-  return head + '<div class="list" style="border-top:0;margin-top:6px">' + body + '</div>';
+  return head + '<div class="list" style="border-top:0;margin-top:6px">' + body + '</div>' + sheet;
+}
+
+// How many stored videos each channel has, so the sheet can say what a pick will show.
+function channelCounts() {
+  const hide = state.data.settings.hideWatched;
+  const counts = new Map();
+  let total = 0;
+  for (const video of state.data.videos) {
+    if (hide && video.watched) continue;
+    counts.set(video.ch, (counts.get(video.ch) || 0) + 1);
+    total += 1;
+  }
+  return { counts, total };
+}
+
+function channelSheet() {
+  if (!state.sheet) return '';
+  const channels = state.data.channels;
+  const { counts, total } = channelCounts();
+  const q = state.sheetQ.trim();
+  const needle = q.toLowerCase();
+  const matching = channels.filter(c => !needle ||
+    c.name.toLowerCase().includes(needle) ||
+    String(c.handle || '').toLowerCase().includes(needle));
+  const rows = matching.map(c =>
+    '<button class="sheetrow' + (state.ch === c.id ? ' is-on' : '') + '" data-ch="' + esc(c.id) + '">' +
+      '<span class="sheetrow-n">' + esc(c.name) + '</span>' +
+      '<span class="sheetrow-c">' + (counts.get(c.id) || 0) + '</span>' +
+    '</button>').join('');
+
+  // No grab bar and no aria-modal: the sheet does not drag and has no focus trap, so it claims neither.
+  return '<div class="sheet-scrim" data-sheet-close="1"></div>' +
+    '<div class="sheet" role="dialog" aria-label="Channels">' +
+      '<div class="sheet-head"><h2>Channels</h2>' +
+        '<button class="sheetclose" data-sheet-close="1" aria-label="Close the channel list">\u00d7</button>' +
+      '</div>' +
+      '<input class="search sheet-search" id="sheet-search" type="search" placeholder="Find a channel" ' +
+      'value="' + esc(state.sheetQ) + '" aria-label="Find a channel" />' +
+      '<div class="sheetlist">' +
+        '<button class="sheetrow' + (state.ch === null ? ' is-on' : '') + '" data-ch="">' +
+          '<span class="sheetrow-n">All channels</span><span class="sheetrow-c">' + total + '</span></button>' +
+        rows +
+        (matching.length ? '' : '<p class="sheet-empty">No channel matches \u201c' + esc(q) + '\u201d.</p>') +
+      '</div>' +
+    '</div>';
+}
+
+// Opening and closing always drops the sheet search, so it never reopens on an old filter.
+function setSheet(open) {
+  state.sheet = open;
+  state.sheetQ = '';
+  render();
 }
 
 // ---------- Settings ----------
@@ -360,6 +425,8 @@ function render() {
   $('#view').innerHTML = state.tab === 'new' ? screenNew()
     : state.tab === 'all' ? screenAll()
     : screenSettings();
+
+  document.body.classList.toggle('is-sheet', Boolean(state.sheet));
 
   updateChrome();
 
@@ -528,7 +595,7 @@ async function applyReset() {
 // ---------- events ----------
 document.addEventListener('click', event => {
   const tab = event.target.closest('.tab');
-  if (tab) { state.tab = tab.dataset.tab; state.open = null; render(); return; }
+  if (tab) { state.tab = tab.dataset.tab; state.open = null; setSheet(false); return; }
 
   const row = event.target.closest('[data-open]');
   if (row) {
@@ -547,8 +614,18 @@ document.addEventListener('click', event => {
     return;
   }
 
-  const chip = event.target.closest('[data-ch]');
-  if (chip) { state.ch = chip.dataset.ch || null; render(); return; }
+  const openSheet = event.target.closest('[data-sheet]');
+  if (openSheet) { setSheet(true); return; }
+
+  const closeSheet = event.target.closest('[data-sheet-close]');
+  if (closeSheet) { setSheet(false); return; }
+
+  const pick = event.target.closest('[data-ch]');
+  if (pick) {
+    state.ch = pick.dataset.ch || null;
+    setSheet(false);
+    return;
+  }
 
   const clear = event.target.closest('[data-clear]');
   if (clear) { state.q = ''; state.ch = null; render(); return; }
@@ -605,13 +682,15 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('input', event => {
-  if (event.target.id === 'search') {
-    state.q = event.target.value;
-    const position = event.target.selectionStart;
-    render();
-    const search = $('#search');
-    if (search) { search.focus(); search.setSelectionRange(position, position); }
-  }
+  const id = event.target.id;
+  if (id !== 'search' && id !== 'sheet-search') return;
+  if (id === 'search') state.q = event.target.value;
+  else state.sheetQ = event.target.value;
+  // The view is rebuilt on every keystroke, so the caret is put back by hand.
+  const position = event.target.selectionStart;
+  render();
+  const again = $('#' + id);
+  if (again) { again.focus(); again.setSelectionRange(position, position); }
 });
 
 document.addEventListener('change', async event => {
@@ -660,7 +739,9 @@ document.addEventListener('change', async event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && state.open) { state.open = null; render(); }
+  if (event.key !== 'Escape') return;
+  if (state.sheet) { setSheet(false); return; }
+  if (state.open) { state.open = null; render(); }
 });
 
 // ---------- boot ----------
