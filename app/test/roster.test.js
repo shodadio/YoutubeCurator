@@ -62,6 +62,22 @@ test('reads OPML outlines', () => {
   assert.equal(result.skipped, 1);
 });
 
+test('decodes numeric character references in OPML titles', () => {
+  const opml = '<opml><body><outline text="Tom&#8217;s &#x26; Jerry" ' +
+    `xmlUrl="https://www.youtube.com/feeds/videos.xml?channel_id=${A}" /></body></opml>`;
+  assert.equal(parseOpml(opml).channels[0].name, 'Tom\u2019s & Jerry');
+});
+
+test('a quoted title may run over more than one line', () => {
+  const csv = 'Channel Id,Channel Url,Channel Title\n' +
+    `${A},,"Line one\nLine two"\n` +
+    `${B},,Second\n`;
+  const result = parseCsv(csv);
+  assert.equal(result.channels.length, 2);
+  assert.equal(result.channels.find(c => c.id === A).name, 'Line one\nLine two');
+  assert.equal(result.skipped, 0);
+});
+
 test('picks the parser from the content, not only the name', () => {
   assert.equal(parseRoster('<opml><body></body></opml>', 'export.csv').format, 'opml');
   assert.equal(parseRoster('Channel Id,Channel Url,Channel Title', 'export.xml').format, 'csv');

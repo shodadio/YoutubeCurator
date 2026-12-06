@@ -32,6 +32,28 @@ function handleFromUrl(url) {
   return m ? m[1] : '';
 }
 
+// A CSV record ends at a newline that is not inside quotes: Takeout quotes titles, and a quoted
+// title may run over more than one line. Splitting on newlines first would cut that row in two
+// and silently lose it.
+function splitRecords(text) {
+  const records = [];
+  let record = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"') { quoted = !quoted; record += ch; }
+    else if (!quoted && (ch === '\n' || ch === '\r')) {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      records.push(record);
+      record = '';
+    } else {
+      record += ch;
+    }
+  }
+  if (record !== '') records.push(record);
+  return records.filter(line => line.trim() !== '');
+}
+
 function dedupe(channels) {
   const seen = new Set();
   const out = [];
@@ -44,7 +66,7 @@ function dedupe(channels) {
 }
 
 export function parseCsv(text) {
-  const rows = String(text).split(/\r?\n/).filter(line => line.trim() !== '').map(splitCsvLine);
+  const rows = splitRecords(String(text)).map(splitCsvLine);
   if (!rows.length) return { channels: [], skipped: 0 };
 
   const head = rows[0].map(cell => cell.toLowerCase());

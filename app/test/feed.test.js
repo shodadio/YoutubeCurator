@@ -30,6 +30,18 @@ test('parses entries, decodes entities and keeps the date', () => {
   assert.equal(videos[1].title, 'Two, with a comma');
 });
 
+test('numeric character references become the characters they name', () => {
+  const xml = '<feed><entry><yt:videoId>ccccccccccc</yt:videoId>' +
+    '<title>Tom&#8217;s &#x26; Jerry &#x1F600;</title>' +
+    '<published>2026-12-05T18:00:00Z</published></entry></feed>';
+  assert.equal(parseAtom(xml, A)[0].title, 'Tom\u2019s & Jerry \u{1F600}');
+
+  // A reference that names no character stays as written, rather than becoming a control byte.
+  const broken = '<feed><entry><yt:videoId>ddddddddddd</yt:videoId>' +
+    '<title>&#0; &#x110000;</title></entry></feed>';
+  assert.equal(parseAtom(broken, A)[0].title, '&#0; &#x110000;');
+});
+
 test('an entry without a video id is skipped, not half-parsed', () => {
   const xml = '<feed><entry><title>No id here</title></entry></feed>';
   assert.deepEqual(parseAtom(xml, A), []);

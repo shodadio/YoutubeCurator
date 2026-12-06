@@ -137,14 +137,14 @@ export function saveStore(dir, data) {
 export function mergeVideos(existing, incoming, { perChannel = 15, total = 5000 } = {}) {
   const byId = new Map();
   for (const v of existing) byId.set(v.id, v);
-  let added = 0;
+  const fresh = new Set();
   for (const v of incoming) {
     const prior = byId.get(v.id);
     if (prior) {
       byId.set(v.id, Object.assign({}, v, { watched: prior.watched === true }));
     } else {
       byId.set(v.id, Object.assign({}, v, { watched: false }));
-      added += 1;
+      fresh.add(v.id);
     }
   }
   const list = orderVideos(Array.from(byId.values()));
@@ -156,5 +156,7 @@ export function mergeVideos(existing, incoming, { perChannel = 15, total = 5000 
     per.set(v.ch, count + 1);
     kept.push(v);
   }
-  return { videos: kept.slice(0, total), added };
+  // `added` is what the reader is told about, so it counts only the videos that were kept.
+  const videos = kept.slice(0, total);
+  return { videos, added: videos.filter(v => fresh.has(v.id)).length };
 }

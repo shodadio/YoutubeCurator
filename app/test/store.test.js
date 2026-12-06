@@ -86,6 +86,14 @@ test('a channel keeps at most its newest fifteen', () => {
   assert.equal(merged.videos.some(v => v.id === 'a0000000000'), false, 'the oldest five are dropped');
 });
 
+test('added counts the videos actually kept, not everything offered', () => {
+  const incoming = Array.from({ length: 20 }, (_, i) =>
+    video('a' + String(i).padStart(10, '0'), A, new Date(Date.UTC(2026, 11, 1 + i)).toISOString()));
+  const merged = mergeVideos([], incoming);
+  assert.equal(merged.videos.length, 15);
+  assert.equal(merged.added, 15, 'the five dropped at the cap are not reported as added');
+});
+
 test('two channels are capped separately', () => {
   const make = (ch, prefix) => Array.from({ length: 20 }, (_, i) =>
     video(prefix + String(i).padStart(10, '0'), ch, new Date(Date.UTC(2026, 11, 1 + i)).toISOString()));
