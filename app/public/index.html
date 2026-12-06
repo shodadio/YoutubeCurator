@@ -18,14 +18,19 @@
   </header>
   <div class="rulepair"><div class="heavy"></div><div class="hair"></div></div>
 
-  <nav class="tabs" role="tablist" aria-label="Screens">
-    <button class="tab" role="tab" data-tab="new" aria-selected="true">New <span class="count" id="count-new"></span></button>
-    <button class="tab" role="tab" data-tab="all" aria-selected="false">All</button>
-    <button class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
-  </nav>
-
   <main id="view"></main>
 </div>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="dock" id="dock" hidden></div>
+    <nav class="tabs" role="tablist" aria-label="Screens">
+      <button class="tab" role="tab" data-tab="new" aria-selected="true">New <span class="count" id="count-new"></span></button>
+      <button class="tab" role="tab" data-tab="all" aria-selected="false">All</button>
+      <button class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+    </nav>
+  </div>
+</footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
