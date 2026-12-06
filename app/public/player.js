@@ -85,7 +85,7 @@ function askInstance(host, id) {
   });
 }
 
-export function createPlayer({ el, video, settings, ytdlp, nextId = '', beginPlay = false, onWatched, onClose, onNotice, onSwitchSource, onFinished }) {
+export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, onWatched, onClose, onNotice, onSwitchSource, onFinished }) {
   const state = {
     segments: [],
     segState: 'loading',
@@ -254,13 +254,13 @@ export function createPlayer({ el, video, settings, ytdlp, nextId = '', beginPla
     });
 
   // ---------- auto-roll ----------
-  // A video ended. The player reports that and nothing more: the caller knows the list, so it
-  // either opens the next row or marks this one at the end. Only once per player.
+  // A video ended. The player reports that and nothing more: the caller knows the list and the
+  // setting, so it decides whether the next card opens. Only once per player.
   function rollOn() {
-    if (!settings.autoRoll || rolled) return;
+    if (rolled) return;
     rolled = true;
     // Step out of the player's own callback before it is torn down or re-rendered.
-    setTimeout(() => { if (!destroyed) onFinished(nextId); }, 0);
+    setTimeout(() => { if (!destroyed) onFinished(); }, 0);
   }
 
   // ---------- stage ----------

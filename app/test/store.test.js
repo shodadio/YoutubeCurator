@@ -52,7 +52,7 @@ test('bad rows are dropped instead of becoming broken screen entries', () => {
   const cleaned = normalise({
     channels: [{ id: 'nope' }, { id: A, name: 'Good' }, { id: A, name: 'Duplicate' }],
     videos: [{ id: 'short' }, { id: 'aaaaaaaaaaa', ch: A, title: 'Fine', published: '2026-12-05T18:00:00Z' }],
-    settings: { player: 'vimeo', pipedApi: '!!!', hideWatched: 'yes', autoRoll: 1 },
+    settings: { player: 'vimeo', pipedApi: '!!!', hideWatched: 'yes', autoRoll: 1, posters: 'no' },
     meta: {}
   });
   assert.equal(cleaned.channels.length, 1);
@@ -61,6 +61,7 @@ test('bad rows are dropped instead of becoming broken screen entries', () => {
   assert.equal(cleaned.settings.pipedApi, 'api.piped.private.coffee');
   assert.equal(cleaned.settings.hideWatched, true);
   assert.equal(cleaned.settings.autoRoll, false);
+  assert.equal(cleaned.settings.posters, false);
 });
 
 test('merging keeps watched marks and counts only genuinely new videos', () => {

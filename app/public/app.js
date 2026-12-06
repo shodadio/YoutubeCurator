@@ -1,4 +1,5 @@
 import { createPlayer, PIPED_FALLBACK } from './player.js';
+import { nextInQueue, openAfterEnd } from './roll.js';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -89,34 +90,61 @@ function newestPerChannel() {
 }
 
 // What New shows and counts, and the order auto-roll walks: one definition, so they cannot drift.
+// The card you are watching never leaves the list under you: not when a mark makes it watched,
+// and not when a search or a channel filter would exclude it. It drops out when you close it.
 function unreadVideos() {
-  return newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched));
+  return newestPerChannel().filter(v =>
+    v.id === state.open || !(state.data.settings.hideWatched && v.watched));
 }
 
 function failures() {
   return state.data.meta.feedErrors || [];
 }
 
-// ---------- rows ----------
-function rowHTML(video) {
+// ---------- cards ----------
+// The picture is the post: a 16:9 poster with the title underneath. Tapping a card replaces the
+// poster with the player in the same box, so the page never jumps under a thumb.
+const posterURL = id => 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg';
+
+function cardHTML(video) {
   const channel = chanOf(video.ch);
-  const open = state.open === video.id;
-  return '<div class="rowgroup">' +
-    '<button class="row' + (video.watched ? ' is-seen' : '') + (open ? ' is-open' : '') + '" data-open="' + esc(video.id) + '">' +
-      '<span class="thumb" style="' + thumbStyle(video.ch) + '">' +
-        '<span class="initial">' + esc((channel ? channel.name : '?').charAt(0)) + '</span>' +
+  const name = channel ? channel.name : 'Unknown channel';
+
+  if (state.open === video.id) {
+    return '<article class="card is-playing" data-card="' + esc(video.id) + '">' +
+      '<span class="sr-only">Playing ' + esc(video.title) + '</span>' +
+      '<div class="slot"></div>' +
+    '</article>';
+  }
+
+  return '<article class="card' + (video.watched ? ' is-seen' : '') + '" data-card="' + esc(video.id) + '">' +
+    '<button class="card-hit" data-open="' + esc(video.id) + '">' +
+      '<span class="poster" style="' + thumbStyle(video.ch) + '">' +
+        '<span class="initial">' + esc(name.charAt(0)) + '</span>' +
+        // Off, the card is carried by the channel's colour and initial and nothing is requested.
+        (state.data.settings.posters
+          ? '<img src="' + posterURL(video.id) + '" alt="" loading="lazy" decoding="async" />'
+          : '') +
       '</span>' +
-      '<span>' +
+      '<span class="card-body">' +
         '<span class="title">' + esc(video.title) + '</span>' +
         '<span class="meta">' +
-          '<span class="ch">' + esc(channel ? channel.name : 'Unknown channel') + '</span>' +
+          '<span class="ch">' + esc(name) + '</span>' +
           '<span>\u00b7</span><span>' + ago(video.published) + '</span>' +
           (video.watched ? '<span>\u00b7</span><span>watched</span>' : '') +
         '</span>' +
       '</span>' +
     '</button>' +
-    (open ? '<div class="slot"></div>' : '') +
-  '</div>';
+  '</article>';
+}
+
+// Auto-roll and a fresh open both bring a card into view; the dock brings you back to it.
+function scrollToCard(id) {
+  if (!id) return;
+  const card = document.querySelector('[data-card="' + id + '"]');
+  if (!card) return;
+  const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  card.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
 }
 
 // ---------- New ----------
@@ -156,31 +184,28 @@ function screenNew() {
 
   return head +
     '<p class="screen-sub">' + unread.length + ' of your ' + channels.length +
-    ' channels have something you have not watched. One row each \u2014 the newest thing they made.</p>' +
+    ' channels have something you have not watched. One card each \u2014 the newest thing they made.</p>' +
     failureLine +
-    '<div class="list">' + unread.map(rowHTML).join('') + '</div>';
+    '<div class="list">' + unread.map(cardHTML).join('') + '</div>';
 }
 
 // ---------- All ----------
 function visibleVideos() {
   const settings = state.data.settings;
+  const needle = state.q.toLowerCase();
   return state.data.videos.filter(video => {
+    if (video.id === state.open) return true;
     if (settings.hideWatched && video.watched) return false;
     if (state.ch && video.ch !== state.ch) return false;
-    if (state.q) {
-      const channel = chanOf(video.ch);
-      const hay = (video.title + ' ' + (channel ? channel.name : '')).toLowerCase();
-      if (!hay.includes(state.q.toLowerCase())) return false;
-    }
-    return true;
+    if (!needle) return true;
+    const channel = chanOf(video.ch);
+    return (video.title + ' ' + (channel ? channel.name : '')).toLowerCase().includes(needle);
   });
 }
 
-// The row after this one on the screen, so "next" means the next row the reader sees.
-function nextIdFor(id) {
-  const queue = (state.tab === 'all' ? visibleVideos() : unreadVideos()).map(v => v.id);
-  const at = queue.indexOf(id);
-  return at >= 0 ? queue[at + 1] || '' : '';
+// The cards on this screen, in order: what "next" is measured against.
+function queueIds() {
+  return (state.tab === 'all' ? visibleVideos() : unreadVideos()).map(v => v.id);
 }
 
 function screenAll() {
@@ -227,7 +252,7 @@ function screenAll() {
       body += '<div class="day"><span>' + dayLabel(key) + '</span><i></i></div>';
       lastDay = key;
     }
-    body += rowHTML(video);
+    body += cardHTML(video);
   }
   return head + '<div class="list" style="border-top:0;margin-top:6px">' + body + '</div>' + sheet;
 }
@@ -347,8 +372,12 @@ function screenSettings() {
         '<div class="sub">SponsorBlock, looked up by video id. Skips the in-video sponsor read \u2014 not YouTube\u2019s ads.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.sponsorBlock + '" data-set="sponsorBlock" aria-label="Skip sponsor segments"></button></div>' +
       '<div class="setrow" style="margin-top:6px"><div><div class="label">Play the next one automatically</div>' +
-        '<div class="sub">When a video ends, the next row on this screen opens and starts \u2014 straight through the list, no countdown.</div></div>' +
+        '<div class="sub">When a video ends, the next card on this screen opens and starts \u2014 straight down the list, no countdown.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.autoRoll + '" data-set="autoRoll" aria-label="Play the next video automatically"></button></div>' +
+      '<div class="setrow" style="margin-top:6px"><div><div class="label">Load video pictures</div>' +
+        '<div class="sub">Card covers come from i.ytimg.com, Google\u2019s image host, one request per card. ' +
+        'Off, each card keeps its channel\u2019s colour and initial, and no picture is requested.</div></div>' +
+        '<button class="switch" role="switch" aria-checked="' + s.posters + '" data-set="posters" aria-label="Load video pictures"></button></div>' +
     '</section>' +
 
     '<section class="section"><h2>Your data</h2>' +
@@ -420,6 +449,24 @@ function updateChrome() {
   });
 }
 
+// The dock is the promise that the video is still there once the list has scrolled away: one tap
+// brings the playing card back, and closing it from here stops the video.
+function renderDock() {
+  const el = $('#dock');
+  if (!el) return;
+  const video = state.open ? state.data.videos.find(v => v.id === state.open) : null;
+  // No player, no dock: it names the thing that is actually playing on this screen.
+  const show = Boolean(video) && Boolean(state.player) && (state.tab === 'new' || state.tab === 'all');
+  el.hidden = !show;
+  if (!show) { el.innerHTML = ''; return; }
+  const channel = chanOf(video.ch);
+  el.innerHTML = '<button class="dock-main" data-dock-show="1">' +
+      '<span class="dock-k">Playing' + (channel ? ' \u00b7 ' + esc(channel.name) : '') + '</span>' +
+      '<span class="dock-t">' + esc(video.title) + '</span>' +
+    '</button>' +
+    '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>';
+}
+
 function render() {
   if (!state.data) return;
   $('#view').innerHTML = state.tab === 'new' ? screenNew()
@@ -434,6 +481,7 @@ function render() {
   if (search && document.activeElement !== search) search.value = state.q;
 
   mountSlot();
+  renderDock();
 }
 
 function mountSlot() {
@@ -451,24 +499,24 @@ function mountSlot() {
     video,
     settings: state.data.settings,
     ytdlp: state.meta.ytdlp,
-    nextId: nextIdFor(video.id),
     beginPlay,
     onWatched: watched => saveWatched(video.id, watched),
     onClose: () => { state.open = null; render(); },
     onNotice: toast,
     onSwitchSource: source => saveSettings({ player: source }),
-    onFinished: async nextId => {
-      // The end of the list is still a video played to the end, so it is marked like the rest;
-      // saveWatched already knows whether that should close the player or just flip the button.
+    onFinished: async () => {
+      const nextId = openAfterEnd({ ids: queueIds(), id: video.id, autoRoll: state.data.settings.autoRoll });
+      // Nothing to open: mark it and leave the player on the end frame, button flipped.
       if (!nextId) { await saveWatched(video.id, true); return; }
       const next = state.data.videos.find(v => v.id === nextId);
-      // Mark first, then open the next row: one render instead of two, so the player that is
+      // Mark first, then open the next card: one render instead of two, so the player that is
       // about to start is not torn down and rebuilt underneath itself.
       await markFinished(video.id);
       if (state.open !== video.id) return; // closed or moved on while the mark was in flight
       state.playNext = true;
       state.open = nextId;
       render();
+      scrollToCard(nextId);
       if (next) toast('Auto-roll \u00b7 ' + next.title);
     }
   });
@@ -485,7 +533,7 @@ function toast(message) {
 
 // ---------- actions ----------
 // The video that just ended is watched as auto-roll moves past it, so New and its count keep up.
-// This one does not render on its own: the caller is about to open the next row anyway.
+// This one does not render on its own: the caller is about to open the next card anyway.
 async function markFinished(id) {
   try {
     const res = await api('/api/watched', { method: 'POST', body: { id, watched: true } });
@@ -497,16 +545,10 @@ async function saveWatched(id, watched) {
   try {
     const res = await api('/api/watched', { method: 'POST', body: { id, watched } });
     state.data = res.data;
-    const staysOpen = state.open === id && !(watched && state.data.settings.hideWatched);
-    if (!staysOpen) {
-      if (state.open === id) state.open = null;
-      render();
-    } else if (state.player && typeof state.player.setWatched === 'function') {
-      state.player.setWatched(watched);
-      updateChrome();
-    } else {
-      render();
-    }
+    // In place of a re-render: the player you are in keeps playing and only its button flips.
+    if (state.open === id && state.player) state.player.setWatched(watched);
+    else render();
+    updateChrome();
     toast(watched ? 'Marked watched' : 'Marked unwatched');
   } catch (error) { toast(error.message); }
 }
@@ -604,6 +646,12 @@ document.addEventListener('click', event => {
     render();
     return;
   }
+
+  const showPlaying = event.target.closest('[data-dock-show]');
+  if (showPlaying) { scrollToCard(state.open); return; }
+
+  const closePlayer = event.target.closest('[data-close-player]');
+  if (closePlayer) { state.open = null; render(); return; }
 
   const markall = event.target.closest('[data-markall]');
   if (markall) {
@@ -746,6 +794,11 @@ document.addEventListener('keydown', event => {
 
 // ---------- boot ----------
 (async function boot() {
+  // A poster that does not load leaves the channel's own colour and initial behind it, rather
+  // than a broken-image glyph at 16:9.
+  $('#view').addEventListener('error', event => {
+    if (event.target && event.target.tagName === 'IMG') event.target.remove();
+  }, true);
   try {
     const res = await api('/api/state');
     state.data = res.data;

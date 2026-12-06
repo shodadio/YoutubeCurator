@@ -13,7 +13,10 @@ function defaultSettings() {
     player: 'youtube',
     pipedApi: 'api.piped.private.coffee',
     sponsorBlock: true,
-    autoRoll: false
+    autoRoll: false,
+    // Off until asked for: the cards are carried by each channel's colour and initial, and the
+    // app asks nobody for a picture.
+    posters: false
   };
 }
 
@@ -75,7 +78,7 @@ export function normalise(raw) {
 
   const saved = raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)
     ? raw.settings : {};
-  for (const key of ['hideWatched', 'refreshOnOpen', 'sponsorBlock', 'autoRoll']) {
+  for (const key of ['hideWatched', 'refreshOnOpen', 'sponsorBlock', 'autoRoll', 'posters']) {
     if (typeof saved[key] === 'boolean') data.settings[key] = saved[key];
   }
   if (PLAYERS.includes(saved.player)) data.settings.player = saved.player;
