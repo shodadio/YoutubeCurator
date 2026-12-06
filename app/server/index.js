@@ -8,6 +8,11 @@ const dataDir = process.env.QUIET_DATA || path.join(process.cwd(), 'data');
 
 const server = http.createServer(createApp({ dataDir }));
 
+// A client that opens a connection and dawdles must not hold a slot indefinitely.
+server.headersTimeout = 15000;
+server.requestTimeout = 60000;
+server.keepAliveTimeout = 5000;
+
 server.listen(port, host, () => {
   const where = host === '0.0.0.0' ? 'localhost' : host;
   console.log('Quiet is on http://' + where + ':' + port);

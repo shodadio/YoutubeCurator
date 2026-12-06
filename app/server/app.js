@@ -10,10 +10,14 @@ import { parseRoster } from './roster.js';
 import { fetchAll } from './feed.js';
 import { buildBackup, readBackup } from './backup.js';
 import { resolveStream as realResolveStream, ytdlpAvailable as realYtdlpAvailable } from './stream.js';
+import { isVideoId } from './common.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC = path.join(HERE, '..', 'public');
 const MAX_BODY = 4 * 1024 * 1024;
+// A roster this long is already unusual; past it, one click would mean thousands of outbound
+// requests, so it is refused by name rather than half-checked.
+const MAX_CHANNELS = 5000;
 
 // The public folder holds exactly three kinds of file.
 const TYPES = {
@@ -23,10 +27,13 @@ const TYPES = {
 };
 
 function json(res, status, value, headers = {}) {
+  // A client that hung up mid-request must not take the process down with it.
+  if (res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(value);
   res.writeHead(status, Object.assign({
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
     'content-length': Buffer.byteLength(body)
   }, headers));
   res.end(body);
@@ -39,7 +46,8 @@ function readBody(req) {
     req.on('data', chunk => {
       size += chunk.length;
       if (size > MAX_BODY) {
-        req.destroy();
+        // Stop reading and let the 413 out: destroying the socket here would cut the answer.
+        req.pause();
         reject(Object.assign(new Error('That request is too large.'), { status: 413 }));
         return;
       }
@@ -56,7 +64,19 @@ async function readJson(req) {
   let value;
   try { value = JSON.parse(text); }
   catch { throw Object.assign(new Error('That request was not valid JSON.'), { status: 400 }); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw Object.assign(new Error('That request must be a JSON object.'), { status: 400 });
+  }
   return value;
+}
+
+// Another site cannot send this type without a preflight this server never answers, so requiring
+// it closes the cross-site "reset the localhost app" hole that local servers usually leave open.
+function requireJson(req) {
+  const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') {
+    throw Object.assign(new Error('Send this request as application/json.'), { status: 415 });
+  }
 }
 
 export function createApp({
@@ -76,26 +96,47 @@ export function createApp({
 
   const current = () => loadStore(dataDir);
 
-  async function refresh(data) {
-    const result = await fetchAll(data.channels, { fetchImpl });
-    const merged = mergeVideos(data.videos, result.videos);
-    data.videos = merged.videos;
-    data.meta.feedErrors = result.errors;
-    data.meta.lastChecked = new Date().toISOString();
-    saveStore(dataDir, data);
-    return {
-      data,
-      report: {
-        checked: data.channels.length - new Set(result.errors.map(e => e.ch)).size,
-        added: merged.added,
-        errors: result.errors,
-        lastChecked: data.meta.lastChecked
-      }
-    };
+  // One check at a time: a second click, or a hostile client, joins the check already in flight
+  // instead of asking every channel on the roster all over again.
+  let checking = null;
+  function refreshOnce(channels) {
+    if (!checking) {
+      checking = Promise.resolve()
+        .then(() => fetchAll(channels, { fetchImpl }))
+        .then(result => {
+          // Re-read the store: a watched mark or a roster edit may have landed while the feeds
+          // were out, and saving the pre-fetch copy would quietly undo it.
+          const { data } = current();
+          const merged = mergeVideos(data.videos, result.videos);
+          data.videos = merged.videos;
+          data.meta.feedErrors = result.errors;
+          data.meta.lastChecked = new Date().toISOString();
+          saveStore(dataDir, data);
+          return {
+            data,
+            report: {
+              checked: channels.length - new Set(result.errors.map(e => e.ch)).size,
+              added: merged.added,
+              errors: result.errors,
+              lastChecked: data.meta.lastChecked
+            }
+          };
+        })
+        .finally(() => { checking = null; });
+    }
+    return checking;
   }
 
+  // yt-dlp is a heavy process: asking twice for the same video shares one run, and a client that
+  // asks for many at once is told to wait rather than allowed to fork the machine to death.
+  const streams = new Map();
+  const MAX_STREAMS = 4;
+
   function serveStatic(req, res, url) {
-    let rel = decodeURIComponent(url.pathname);
+    let rel;
+    try { rel = decodeURIComponent(url.pathname); }
+    catch { json(res, 400, { error: 'That path is not valid.' }); return; }
+    if (rel.includes('\0')) { json(res, 400, { error: 'That path is not valid.' }); return; }
     if (rel === '/' || rel === '') rel = '/index.html';
     const file = path.join(publicDir, rel);
     if (!file.startsWith(publicDir + path.sep)) { json(res, 404, { error: 'Not found.' }); return; }
@@ -106,7 +147,8 @@ export function createApp({
       const ext = path.extname(file);
       res.writeHead(200, {
         'content-type': TYPES[ext] || 'application/octet-stream',
-        'cache-control': ext === '.js' || ext === '.html' ? 'no-cache' : 'public, max-age=300'
+        'cache-control': ext === '.js' || ext === '.html' ? 'no-cache' : 'public, max-age=300',
+        'x-content-type-options': 'nosniff'
       });
       res.end(buffer);
     });
@@ -115,9 +157,11 @@ export function createApp({
   return async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const route = url.pathname;
+    res.on('error', () => { /* the client went away; nothing to answer */ });
 
     try {
       if (!route.startsWith('/api/')) { serveStatic(req, res, url); return; }
+      if (req.method === 'POST') requireJson(req);
 
       // ---- reading state ----
       if (route === '/api/state' && req.method === 'GET') {
@@ -139,7 +183,7 @@ export function createApp({
           json(res, 200, { data, report: { checked: 0, added: 0, errors: [], lastChecked: data.meta.lastChecked } });
           return;
         }
-        json(res, 200, await refresh(data));
+        json(res, 200, await refreshOnce(data.channels));
         return;
       }
 
@@ -151,6 +195,13 @@ export function createApp({
           return;
         }
         const parsed = parseRoster(body.text, typeof body.filename === 'string' ? body.filename : '');
+        if (parsed.channels.length > MAX_CHANNELS) {
+          json(res, 400, {
+            error: 'That file lists ' + parsed.channels.length + ' channels. Quiet checks at most ' +
+              MAX_CHANNELS + ' in one roster.'
+          });
+          return;
+        }
         if (!parsed.channels.length) {
           json(res, 400, {
             error: 'That file carried no channel ids. Quiet reads subscriptions.csv from Google Takeout, or an OPML export.',
@@ -192,6 +243,10 @@ export function createApp({
       if (route === '/api/watched-all' && req.method === 'POST') {
         const body = await readJson(req);
         const { data } = current();
+        if ('ids' in body && !Array.isArray(body.ids)) {
+          json(res, 400, { error: 'Send the ids to mark as a list.' });
+          return;
+        }
         const ids = Array.isArray(body.ids) ? new Set(body.ids) : null;
         for (const video of data.videos) {
           if (!ids || ids.has(video.id)) video.watched = true;
@@ -248,6 +303,7 @@ export function createApp({
       // ---- the local stream ----
       if (route === '/api/stream' && req.method === 'GET') {
         const id = url.searchParams.get('id') || '';
+        if (!isVideoId(id)) { json(res, 400, { error: 'That is not a video id.', code: 'bad-id' }); return; }
         if (!(await ytdlpOnce())) {
           json(res, 501, {
             error: 'yt-dlp is not installed on this machine, so the local source cannot resolve a stream.',
@@ -255,8 +311,19 @@ export function createApp({
           });
           return;
         }
-        const result = await stream(id)
-          .catch(error => ({ error: String((error && error.message) || error), code: 'failed' }));
+        let pending = streams.get(id);
+        if (!pending) {
+          if (streams.size >= MAX_STREAMS) {
+            json(res, 429, { error: 'Several streams are already being resolved. Try again in a moment.', code: 'busy' });
+            return;
+          }
+          pending = Promise.resolve()
+            .then(() => stream(id))
+            .catch(error => ({ error: String((error && error.message) || error), code: 'failed' }))
+            .finally(() => { streams.delete(id); });
+          streams.set(id, pending);
+        }
+        const result = await pending;
         if (result.url) { json(res, 200, { url: result.url }); return; }
         json(res, 502, { error: result.error || 'yt-dlp returned nothing.', code: result.code || 'failed' });
         return;

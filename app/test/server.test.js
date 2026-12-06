@@ -175,3 +175,142 @@ test('a bad JSON body is a 400, not a crash', async t => {
   });
   assert.equal(res.status, 400);
 });
+
+// ---- a careless or hostile client ----
+
+test('a POST without the JSON content type is refused, so another site cannot reset it', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+
+  const res = await fetch(base + '/api/reset', { method: 'POST' });
+  assert.equal(res.status, 415);
+
+  const state = await (await fetch(base + '/api/state')).json();
+  assert.equal(state.data.channels.length, 2);
+});
+
+test('a JSON body that is not an object is a 400, not a crash', async t => {
+  const { base } = await start(t);
+  for (const body of ['null', '[]', '"text"', '7']) {
+    const res = await fetch(base + '/api/roster', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body
+    });
+    assert.equal(res.status, 400, 'body ' + body);
+  }
+  assert.equal((await fetch(base + '/api/state')).status, 200);
+});
+
+test('a malformed path is a 400, not a 500', async t => {
+  const { base } = await start(t);
+  assert.equal((await fetch(base + '/%E0%A4%A')).status, 400);
+  assert.equal((await fetch(base + '/%00')).status, 400);
+});
+
+test('marking everything watched needs a list of ids', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  await post(base, '/api/refresh');
+
+  const res = await post(base, '/api/watched-all', { ids: 'everything' });
+  assert.equal(res.status, 400);
+
+  const state = await (await fetch(base + '/api/state')).json();
+  assert.equal(state.data.videos.filter(v => v.watched).length, 0);
+});
+
+test('two checks at once ask each channel once', async t => {
+  let calls = 0;
+  const { base } = await start(t, {
+    fetchImpl: async url => {
+      calls += 1;
+      // Slow enough that the second request arrives while the first is still out.
+      await new Promise(resolve => setTimeout(resolve, 40));
+      const id = /channel_id=([A-Za-z0-9_-]+)/.exec(url)[1];
+      return { ok: true, text: async () => feedFor(id) };
+    }
+  });
+  await post(base, '/api/roster', { text: CSV });
+
+  const [a, b] = await Promise.all([post(base, '/api/refresh'), post(base, '/api/refresh')]);
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  assert.equal(calls, 2);
+});
+
+test('a watched mark made while a check is out survives it', async t => {
+  let unblock;
+  const gate = new Promise(resolve => { unblock = resolve; });
+  let hold = false;
+  const { base } = await start(t, {
+    fetchImpl: async url => {
+      const id = /channel_id=([A-Za-z0-9_-]+)/.exec(url)[1];
+      if (hold) await gate;
+      return { ok: true, text: async () => feedFor(id) };
+    }
+  });
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const videoId = first.data.videos[0].id;
+
+  hold = true;
+  const inFlight = post(base, '/api/refresh');
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal((await post(base, '/api/watched', { id: videoId, watched: true })).status, 200);
+  unblock();
+
+  const after = await (await inFlight).json();
+  assert.equal(after.data.videos.find(v => v.id === videoId).watched, true);
+});
+
+test('a stream is only resolved for a real video id', async t => {
+  let asked = 0;
+  const { base } = await start(t, {
+    hasYtdlp: async () => true,
+    stream: async () => { asked += 1; return { url: 'https://example.test/x.mp4' }; }
+  });
+  assert.equal((await fetch(base + '/api/stream?id=--version')).status, 400);
+  assert.equal((await fetch(base + '/api/stream')).status, 400);
+  assert.equal(asked, 0);
+  assert.equal((await fetch(base + '/api/stream?id=aaaaaaaaaaa')).status, 200);
+  assert.equal(asked, 1);
+});
+
+test('asking twice for the same stream shares one yt-dlp run', async t => {
+  let asked = 0;
+  const { base } = await start(t, {
+    hasYtdlp: async () => true,
+    stream: async () => {
+      asked += 1;
+      await new Promise(resolve => setTimeout(resolve, 30));
+      return { url: 'https://example.test/x.mp4' };
+    }
+  });
+  const both = await Promise.all([
+    fetch(base + '/api/stream?id=aaaaaaaaaaa'),
+    fetch(base + '/api/stream?id=aaaaaaaaaaa')
+  ]);
+  assert.deepEqual(both.map(res => res.status), [200, 200]);
+  assert.equal(asked, 1);
+});
+
+test('a roster past the cap is refused, with the number', async t => {
+  const { base } = await start(t);
+  const rows = ['Channel Id,Channel Url,Channel Title'];
+  for (let i = 0; i < 5001; i += 1) rows.push('UC' + String(i).padStart(22, '0') + ',,Channel ' + i);
+
+  const res = await post(base, '/api/roster', { text: rows.join('\n') });
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /5001.*5000/);
+});
+
+test('an enormous body is refused rather than buffered', async t => {
+  const { base } = await start(t);
+  const res = await fetch(base + '/api/roster', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'x'.repeat(5 * 1024 * 1024) })
+  });
+  assert.equal(res.status, 413);
+});
