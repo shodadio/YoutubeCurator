@@ -1,0 +1,94 @@
+# YoutubeCurator
+
+**Quiet** is a personal YouTube subscriptions reader: your channels, newest first, with no
+account, no API keys, no algorithm and nothing running in the background. It is a small Node
+server plus a static front end, and the whole library is one JSON file on your machine.
+
+The app lives in [`app/`](app/).
+
+## Run it
+
+```sh
+cd app
+npm start            # or: node server/index.js
+```
+
+Then open <http://localhost:4173>. Node 20 or newer; there is nothing to install — the project
+has no runtime dependencies.
+
+The library is written to `app/data/quiet.json`. Delete that file, or use Settings → Danger, to
+start again.
+
+## The three screens
+
+- **New** — only the newest video from each channel, so a quiet subscription list stays quiet.
+- **All** — everything known, in chronological order, with watched marks.
+- **Settings** — roster import, which player to use, SponsorBlock, export/restore, and the
+  danger zone.
+
+Videos are checked when you open the app (if *Refresh when I open the app* is on) or when you
+ask it to check. There is no polling and no scheduled job.
+
+## Where the videos come from
+
+Each channel on the roster is read once per check from YouTube's own Atom feed
+(`youtube.com/feeds/videos.xml?channel_id=…`). That feed needs no key and no login, and returns
+the channel's newest fifteen videos; the app stores what it has seen and keeps watched marks
+across checks.
+
+## Your roster
+
+Settings → Checking → Import takes `subscriptions.csv` from Google Takeout
+(YouTube and YouTube Music → subscriptions → `subscriptions.csv`) or an OPML export. Importing
+replaces the roster and keeps the videos already stored.
+
+## The three players
+
+- **YouTube** — the private embed. It plays ads.
+- **Piped** — a public instance resolves the stream, so there is no ad-bearing player. Public
+  instances are frequently refused by YouTube; Quiet tries a list of them and reports what each
+  one said, remembering dead hosts for the session.
+- **Local** — `yt-dlp` resolves the stream on this machine and the browser plays it directly.
+  Put `yt-dlp` on your PATH; without it the app says so instead of failing silently.
+
+SponsorBlock segments are looked up by video id and skipped in the player, including on the
+YouTube source, and the skip is shown in the player rather than happening invisibly.
+
+## Your data
+
+Settings → Your data exports one JSON file (`{ app, version, exportedAt, data }`) and restores
+it. A restore replaces what is here rather than merging, and a damaged, unknown or newer-format
+file is refused with the reason. Settings → Danger resets to an empty library or erases
+everything.
+
+## Tests
+
+```sh
+cd app
+npm test
+```
+
+The suite covers the roster parser, the Atom reader, the store and its merging rules, backup
+validation, and the HTTP routes including the refusal paths (wrong content type, malformed
+bodies and paths, oversized rosters and streams, concurrent checks).
+
+## Project layout
+
+```
+app/
+  server/        HTTP routes, Atom fetching, store, roster parsing, backup, yt-dlp
+  public/        the three screens, styles, and the player
+  test/          node:test suites
+  sample/        a two-channel subscriptions.csv to try the import
+  data/          your library (created on first run, not in git)
+prototype/       the original single-file prototype
+```
+
+## Limitations
+
+- One check reads the newest fifteen entries per channel; older videos are not backfilled.
+- Piped playback depends on public instances that YouTube may refuse at any time. The failure is
+  reported per instance instead of being retried forever.
+- Local playback needs `yt-dlp` installed and able to reach YouTube from your machine.
+- It is single-user by design: there are no accounts and no authentication, so run it on your own
+  machine rather than exposing it to the network.
