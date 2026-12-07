@@ -434,6 +434,8 @@ function screenSettings() {
         '<div class="sub">Card covers come from i.ytimg.com, Google\u2019s image host, one request per card. ' +
         'Off, each card keeps its channel\u2019s colour and initial, and no picture is requested.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.posters + '" data-set="posters" aria-label="Load video pictures"></button></div>' +
+      '<p class="datanote">Pictures come from YouTube, so it sees that this computer asked for each card. ' +
+        'Switch them off above and no picture is fetched.</p>' +
     '</section>' +
 
     '<section class="section"><h2>Your data</h2>' +
