@@ -17,7 +17,8 @@ export function buildBackup(data, now = new Date()) {
       channels: data.channels.map(c => ({ id: c.id, name: c.name, handle: c.handle })),
       videos: data.videos.map(v => ({
         id: v.id, ch: v.ch, title: v.title, published: v.published,
-        watched: v.watched === true, saved: v.saved === true
+        watched: v.watched === true, saved: v.saved === true,
+        resume: Number.isFinite(v.resume) ? v.resume : 0
       })),
       settings: Object.assign({}, data.settings)
     }

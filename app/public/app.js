@@ -209,16 +209,23 @@ function screenNew() {
 }
 
 // ---------- All ----------
+// One matcher for both screens that carry a search box, so a title found in Everything is found
+// in Saved by the same rule.
+function matchesText(video, needle) {
+  const channel = chanOf(video.ch);
+  return (video.title + ' ' + (channel ? channel.name : '')).toLowerCase().includes(needle);
+}
+
+const searchNeedle = () => state.q.trim().toLowerCase();
+
 function visibleVideos() {
   const settings = state.data.settings;
-  const needle = state.q.toLowerCase();
+  const needle = searchNeedle();
   return state.data.videos.filter(video => {
     if (video.id === state.open) return true;
     if (settings.hideWatched && video.watched) return false;
     if (state.ch && video.ch !== state.ch) return false;
-    if (!needle) return true;
-    const channel = chanOf(video.ch);
-    return (video.title + ' ' + (channel ? channel.name : '')).toLowerCase().includes(needle);
+    return !needle || matchesText(video, needle);
   });
 }
 
@@ -272,22 +279,36 @@ function screenAll() {
 // A save is a mark on the card, not a second library: the video stays where it was and only
 // gains a flag, so a save survives every check and a watched mark changes nothing about it.
 function savedVideos() {
-  return state.data.videos.filter(video => video.saved === true);
+  const needle = searchNeedle();
+  return state.data.videos.filter(video =>
+    video.saved === true && (!needle || matchesText(video, needle)));
 }
 
 function screenSaved() {
+  const kept = state.data.videos.filter(video => video.saved === true);
   const saved = savedVideos();
   const head = '<div class="screen-bar"><h1 class="screen-title">Saved</h1>' +
     '<span class="dateline">' + saved.length + ' video' + (saved.length === 1 ? '' : 's') + '</span></div>';
 
-  if (!saved.length) {
+  if (!kept.length) {
     return head + '<div class="empty"><h3>Nothing saved yet</h3>' +
       '<p>Tap Save on a card, or in the player, and the video lands here. Marking it watched ' +
       'does not take it away.</p></div>';
   }
 
+  // The same box as Everything: a kept video should be as easy to find as any other.
+  const tools = '<div class="tools"><input class="search" id="search" type="search" ' +
+    'placeholder="Search saved videos" value="' + esc(state.q) + '" ' +
+    'aria-label="Search saved videos" /></div>';
+
+  if (!saved.length) {
+    return head + tools + '<div class="empty"><h3>Nothing matches</h3>' +
+      '<p>No video you saved matches this search.</p>' +
+      '<button class="quiet-link" data-clear="search">Clear the search</button></div>';
+  }
+
   return head + '<p class="screen-sub">Kept on this machine, newest first. Nothing here is ' +
-    'removed because you watched it.</p>' +
+    'removed because you watched it.</p>' + tools +
     '<div class="list" style="border-top:0;margin-top:6px">' + dayList(saved) + '</div>';
 }
 
@@ -417,6 +438,8 @@ function screenSettings() {
     '<section class="section"><h2>Your data</h2>' +
       '<p class="hint">The roster, the videos and these settings are one JSON file on this machine, in ' +
         '<code>data/quiet.json</code>. Keep a copy and you can bring it back, or move it to another computer.</p>' +
+      '<p class="datanote">Before the first change of each day, Quiet also keeps a copy of the library ' +
+        'as it found it — seven days deep, in <code>data/quiet-backups/</code>.</p>' +
       '<div class="actions">' +
         '<button class="btn primary" data-export="1">Export a copy</button>' +
         '<button class="btn" data-restore="1">Restore from a backup</button>' +
@@ -433,7 +456,9 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section danger"><h2>Danger</h2>' +
-      '<p class="hint">Erasing is immediate and there is no way back. Export a copy first if there is any doubt.</p>' +
+      '<p class="hint">Erasing is immediate. The day\u2019s copy in <code>data/quiet-backups/</code> is a file on ' +
+        'this disk, so copy it back to <code>data/quiet.json</code> to undo a reset \u2014 anything ' +
+        'marked since this morning is lost.</p>' +
       '<div class="actions"><button class="btn danger" data-reset="1">Reset to factory settings</button></div>' +
       resetPrompt() +
     '</section>';
@@ -540,6 +565,8 @@ function mountSlot() {
     settings: state.data.settings,
     ytdlp: state.meta.ytdlp,
     beginPlay,
+    startAt: video.resume || 0,
+    onPosition: seconds => saveResume(video.id, seconds),
     onWatched: watched => saveWatched(video.id, watched),
     onSave: saved => markSaved(video.id, saved),
     onClose: () => { state.open = null; render(); },
@@ -617,6 +644,22 @@ async function markSaved(id, saved) {
     else render();
     toast(saved ? 'Saved \u00b7 it is in the Saved screen' : 'Removed from saved');
   } catch (error) { toast(error.message); }
+}
+
+// A bookmark, not a mark: kept here at once, so a re-render reopens where you were, and sent to
+// the library once the playhead settles — one small write, not a stream of them.
+let resumeTimer = null;
+function saveResume(id, seconds) {
+  const video = state.data.videos.find(v => v.id === id);
+  if (!video) return;
+  const value = Math.max(0, Math.round(Number(seconds) || 0));
+  if ((video.resume || 0) === value) return;
+  video.resume = value;
+  clearTimeout(resumeTimer);
+  resumeTimer = setTimeout(() => {
+    api('/api/position', { method: 'POST', body: { id, seconds: value } })
+      .catch(() => { /* a bookmark that cannot be saved is not worth a toast */ });
+  }, 500);
 }
 
 async function saveSettings(patch) {
@@ -748,7 +791,13 @@ document.addEventListener('click', event => {
   }
 
   const clear = event.target.closest('[data-clear]');
-  if (clear) { state.q = ''; state.ch = null; render(); return; }
+  if (clear) {
+    state.q = '';
+    // Saved carries no channel filter, so clearing its search must leave Everything's alone.
+    if (clear.dataset.clear !== 'search') state.ch = null;
+    render();
+    return;
+  }
 
   const goto = event.target.closest('[data-goto]');
   if (goto) { state.tab = goto.dataset.goto; render(); return; }

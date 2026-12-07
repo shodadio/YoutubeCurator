@@ -43,6 +43,9 @@ YouTube source.
 Settings → Your data exports a single JSON file and restores it. A restore replaces what is
 here rather than merging; a damaged or unknown file is refused.
 
+Before the first change of each day, a copy of the library is kept in `data/quiet-backups/`, the
+last seven days.
+
 ## Tests
 
 ```sh

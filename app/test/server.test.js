@@ -352,3 +352,40 @@ test('a video is saved, survives a check, and travels in a backup', async t => {
 
   assert.equal((await post(base, '/api/saved', { id: 'zzzzzzzzzzz', saved: true })).status, 404);
 });
+
+test('a playhead is kept, clamped, and refused for a video that is not in the store', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const id = first.data.videos[0].id;
+
+  const kept = await (await post(base, '/api/position', { id, seconds: 311.6 })).json();
+  assert.equal(kept.resume, 312);
+
+  const exported = JSON.parse(await (await fetch(base + '/api/export')).text());
+  assert.equal(exported.data.videos.find(v => v.id === id).resume, 312);
+
+  const cleared = await (await post(base, '/api/position', { id, seconds: 0 })).json();
+  assert.equal(cleared.resume, 0);
+
+  const clamped = await (await post(base, '/api/position', { id, seconds: 1e9 })).json();
+  assert.equal(clamped.resume, 86400);
+
+  assert.equal((await post(base, '/api/position', { id: 'zzzzzzzzzzz', seconds: 5 })).status, 404);
+
+  // A malformed playhead is refused, not read as "start over": it must not wipe the bookmark.
+  assert.equal((await post(base, '/api/position', { id, seconds: '312' })).status, 400);
+  assert.equal((await post(base, '/api/position', { id })).status, 400);
+  assert.equal((await post(base, '/api/position', { id })).status === 400, true);
+});
+
+test('marking a video watched clears its bookmark', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const id = first.data.videos[0].id;
+
+  await post(base, '/api/position', { id, seconds: 150 });
+  const after = await (await post(base, '/api/watched', { id, watched: true })).json();
+  assert.equal(after.data.videos.find(v => v.id === id).resume, 0);
+});

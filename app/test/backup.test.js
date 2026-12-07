@@ -10,7 +10,7 @@ function library() {
   data.channels = [{ id: A, name: 'Linus Tech Tips', handle: '' }];
   data.videos = [{
     id: 'aaaaaaaaaaa', ch: A, title: 'A video', published: '2026-12-05T18:00:00.000Z',
-    watched: true, saved: true
+    watched: true, saved: true, resume: 317
   }];
   return data;
 }
@@ -27,6 +27,7 @@ test('export writes the envelope and a round trip restores it', () => {
   assert.equal(read.data.channels.length, 1);
   assert.equal(read.data.videos[0].watched, true);
   assert.equal(read.data.videos[0].saved, true);
+  assert.equal(read.data.videos[0].resume, 317, 'where you stopped travels with the copy');
   assert.equal(read.exportedAt, Date.parse('2026-12-06T10:00:00Z'));
 });
 
