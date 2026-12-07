@@ -75,6 +75,10 @@ The suite covers the roster parser, the Atom reader, the store and its merging r
 validation, and the HTTP routes including the refusal paths (wrong content type, malformed
 bodies and paths, oversized rosters and streams, concurrent checks).
 
+The same suite runs in GitHub Actions (`.github/workflows/tests.yml`) on every pull request and
+on every push to `main`. Making that check required before a merge needs GitHub Pro: on the Free
+plan, branch protection and rulesets are only available for public repositories.
+
 ## Project layout
 
 ```
