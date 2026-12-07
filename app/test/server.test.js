@@ -389,3 +389,28 @@ test('marking a video watched clears its bookmark', async t => {
   const after = await (await post(base, '/api/watched', { id, watched: true })).json();
   assert.equal(after.data.videos.find(v => v.id === id).resume, 0);
 });
+
+test('the day\u2019s copy is offered in settings and can be put back', async t => {
+  const { base } = await start(t);
+
+  // Nothing written yet, so there is nothing to offer.
+  const empty = await (await fetch(base + '/api/state')).json();
+  assert.equal(empty.meta.snapshot, null);
+  assert.equal((await post(base, '/api/snapshots/restore', {})).status, 400);
+
+  await post(base, '/api/roster', { text: CSV });
+  // The second write is the one that finds a library on disk to copy first.
+  await post(base, '/api/roster', { text: CSV });
+
+  const withCopy = await (await fetch(base + '/api/state')).json();
+  assert.match(withCopy.meta.snapshot.name, /^quiet-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.equal(withCopy.meta.snapshot.channels, 2);
+
+  // Lose the roster, then bring the copy back.
+  await post(base, '/api/reset', {});
+  assert.equal((await (await fetch(base + '/api/state')).json()).data.channels.length, 0);
+
+  const back = await (await post(base, '/api/snapshots/restore', {})).json();
+  assert.equal(back.data.channels.length, 2, 'the roster from the start of the day is back');
+  assert.match(back.restoredFrom, /^quiet-\d{4}-\d{2}-\d{2}\.json$/);
+});

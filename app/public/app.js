@@ -18,6 +18,7 @@ const state = {
   error: '',
   pendingRestore: null,
   pendingReset: false,
+  pendingSnapshot: false,
   player: null,
   playNext: false
 };
@@ -448,6 +449,8 @@ function screenSettings() {
       (state.error ? '<p class="datanote error" role="alert">' + esc(state.error) + '</p>' : '') +
       (state.notice ? '<p class="datanote" role="status">' + esc(state.notice) + '</p>' : '') +
       restorePrompt() +
+      snapshotRow() +
+      snapshotPrompt() +
     '</section>' +
 
     '<section class="section"><h2>Roster</h2>' +
@@ -456,9 +459,8 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section danger"><h2>Danger</h2>' +
-      '<p class="hint">Erasing is immediate. The day\u2019s copy in <code>data/quiet-backups/</code> is a file on ' +
-        'this disk, so copy it back to <code>data/quiet.json</code> to undo a reset \u2014 anything ' +
-        'marked since this morning is lost.</p>' +
+      '<p class="hint">Erasing is immediate. Settings \u2192 Your data can bring back the copy from the ' +
+        'start of the day \u2014 anything marked since this morning is lost.</p>' +
       '<div class="actions"><button class="btn danger" data-reset="1">Reset to factory settings</button></div>' +
       resetPrompt() +
     '</section>';
@@ -480,6 +482,36 @@ function restorePrompt() {
     '<div class="actions" style="margin-top:0">' +
       '<button class="btn primary" data-apply-restore="1">Replace with the backup</button>' +
       '<button class="btn" data-cancel-restore="1">Keep this library</button>' +
+    '</div></div>';
+}
+
+// A mistaken reset is the one thing the day's copy exists for, so the way back sits beside the
+// library's other copies rather than in a folder the owner has to find.
+function snapshotDay(name) {
+  const date = new Date(String(name).slice(6, 16) + 'T12:00:00');
+  return Number.isNaN(date.getTime())
+    ? 'that day'
+    : date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+}
+
+function snapshotRow() {
+  const snap = state.meta.snapshot;
+  if (!snap) return '<p class="datanote">No daily copy yet \u2014 one is kept at the start of each day.</p>';
+  return '<p class="datanote">The newest copy is from the start of ' + snapshotDay(snap.name) + ' \u2014 ' +
+    snap.channels + ' channel' + (snap.channels === 1 ? '' : 's') + ' and ' +
+    snap.videos + ' video' + (snap.videos === 1 ? '' : 's') + '.</p>' +
+    '<div class="actions"><button class="btn" data-snapshot-restore="1">Bring back that copy</button></div>';
+}
+
+function snapshotPrompt() {
+  const snap = state.meta.snapshot;
+  if (!state.pendingSnapshot || !snap) return '';
+  return '<div class="confirm"><p><b>Put back the copy from the start of ' + snapshotDay(snap.name) + '?</b> ' +
+    'The roster, the videos and the settings here are replaced by ' + snap.channels + ' channels and ' +
+    snap.videos + ' videos. Anything marked since then is lost. The copy itself stays where it is.</p>' +
+    '<div class="actions" style="margin-top:0">' +
+      '<button class="btn primary" data-apply-snapshot="1">Put it back</button>' +
+      '<button class="btn" data-cancel-snapshot="1">Keep this library</button>' +
     '</div></div>';
 }
 
@@ -728,6 +760,19 @@ async function applyRestore() {
   }
 }
 
+async function applySnapshot() {
+  try {
+    const res = await api('/api/snapshots/restore', { method: 'POST' });
+    state.data = res.data;
+    state.open = null;
+    state.pendingSnapshot = false;
+    state.notice = 'Brought back the copy from the start of ' + snapshotDay(res.restoredFrom) + '.';
+    state.error = '';
+    render();
+    toast('The day\u2019s copy is back');
+  } catch (error) { toast(error.message); }
+}
+
 async function applyReset() {
   try {
     const res = await api('/api/reset', { method: 'POST' });
@@ -818,6 +863,21 @@ document.addEventListener('click', event => {
   const exportButton = event.target.closest('[data-export]');
   if (exportButton) { window.location.href = '/api/export'; return; }
 
+  const snapshotButton = event.target.closest('[data-snapshot-restore]');
+  if (snapshotButton) {
+    state.pendingSnapshot = true;
+    state.pendingRestore = null;
+    state.pendingReset = false;
+    render();
+    return;
+  }
+
+  const applySnapshotButton = event.target.closest('[data-apply-snapshot]');
+  if (applySnapshotButton) { applySnapshot(); return; }
+
+  const cancelSnapshot = event.target.closest('[data-cancel-snapshot]');
+  if (cancelSnapshot) { state.pendingSnapshot = false; render(); return; }
+
   const restoreButton = event.target.closest('[data-restore]');
   if (restoreButton) { const input = $('#restore-file'); if (input) input.click(); return; }
 
@@ -828,7 +888,13 @@ document.addEventListener('click', event => {
   if (cancelRestore) { state.pendingRestore = null; state.notice = 'Restore cancelled \u2014 nothing changed.'; render(); return; }
 
   const reset = event.target.closest('[data-reset]');
-  if (reset) { state.pendingReset = true; state.pendingRestore = null; render(); return; }
+  if (reset) {
+    state.pendingReset = true;
+    state.pendingRestore = null;
+    state.pendingSnapshot = false;
+    render();
+    return;
+  }
 
   const applyResetButton = event.target.closest('[data-apply-reset]');
   if (applyResetButton) { applyReset(); return; }
@@ -895,6 +961,7 @@ document.addEventListener('change', async event => {
         videos: parsed.data.videos.length,
         exportedAt: typeof parsed.exportedAt === 'string' ? Date.parse(parsed.exportedAt) : 0
       };
+      state.pendingSnapshot = false;
       state.error = '';
       state.notice = '';
       render();

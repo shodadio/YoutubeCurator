@@ -9,6 +9,7 @@ import {
 import { parseRoster } from './roster.js';
 import { fetchAll } from './feed.js';
 import { buildBackup, readBackup } from './backup.js';
+import { newestSnapshot } from './snapshots.js';
 import { resolveStream as realResolveStream, ytdlpAvailable as realYtdlpAvailable } from './stream.js';
 import { isVideoId } from './common.js';
 
@@ -109,6 +110,19 @@ export function createApp({
 
   const current = () => loadStore(dataDir);
 
+  // The newest daily copy, read and cleaned the same way the library itself is. Null when there is
+  // no copy, or when the newest one cannot be read: a button that offers nothing beats one that
+  // offers a damaged file.
+  function snapshotInfo() {
+    const newest = newestSnapshot(dataDir);
+    if (!newest) return null;
+    try {
+      const data = normalise(JSON.parse(fs.readFileSync(newest.file, 'utf8')));
+      if (!data.channels.length && !data.videos.length) return null;
+      return { name: newest.name, channels: data.channels.length, videos: data.videos.length, data };
+    } catch { return null; }
+  }
+
   // One check at a time: a second click, or a hostile client, joins the check already in flight
   // instead of asking every channel on the roster all over again.
   let checking = null;
@@ -183,7 +197,9 @@ export function createApp({
           data,
           meta: Object.assign({}, data.meta, {
             ytdlp: await ytdlpOnce(),
-            storeError: error || ''
+            storeError: error || '',
+            // What Settings can offer to bring back, without reading the copy again.
+            snapshot: (info => info && { name: info.name, channels: info.channels, videos: info.videos })(snapshotInfo())
           })
         });
         return;
@@ -302,6 +318,22 @@ export function createApp({
         video.resume = Math.max(0, Math.min(86400, Math.round(seconds)));
         saveStore(dataDir, data);
         json(res, 200, { resume: video.resume });
+        return;
+      }
+
+      // ---- bringing back the start of the day ----
+      // The daily copy is the library's own format, not a backup envelope. It replaces the library
+      // the same way a restore does; the copy itself is left where it is.
+      if (route === '/api/snapshots/restore' && req.method === 'POST') {
+        const info = snapshotInfo();
+        if (!info) {
+          json(res, 400, { error: 'There is no daily copy to bring back yet. One is kept at the start of each day.' });
+          return;
+        }
+        const data = info.data;
+        data.meta.lastChecked = '';
+        saveStore(dataDir, data);
+        json(res, 200, { data, restoredFrom: info.name });
         return;
       }
 

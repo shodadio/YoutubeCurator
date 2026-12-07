@@ -72,7 +72,8 @@ file is refused with the reason. Settings → Danger resets to an empty library 
 everything.
 
 Before the first change of each day, the library is copied to `app/data/quiet-backups/`
-as it was found, seven days deep. So a mistaken reset costs a day, not a library.
+as it was found, seven days deep. So a mistaken reset costs a day, not a library: Settings → Your
+data says when the newest copy was taken and puts it back in one press, after a confirmation.
 
 ## Tests
 
