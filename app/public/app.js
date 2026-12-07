@@ -494,10 +494,23 @@ function snapshotDay(name) {
     : date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
 }
 
+// How far back a copy goes, in days: a safety net nobody has refreshed for a week should say so
+// before the button is pressed, not after.
+function snapshotWhen(name) {
+  const date = new Date(String(name).slice(6, 16) + 'T12:00:00');
+  if (Number.isNaN(date.getTime())) return 'an undated day';
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  const days = Math.round((noon - date) / 86400000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return days + ' days ago';
+}
+
 function snapshotRow() {
   const snap = state.meta.snapshot;
   if (!snap) return '<p class="datanote">No daily copy yet \u2014 one is kept at the start of each day.</p>';
-  return '<p class="datanote">The newest copy is from the start of ' + snapshotDay(snap.name) + ' \u2014 ' +
+  return '<p class="datanote">The newest copy is from ' + snapshotWhen(snap.name) + ' \u2014 ' +
     snap.channels + ' channel' + (snap.channels === 1 ? '' : 's') + ' and ' +
     snap.videos + ' video' + (snap.videos === 1 ? '' : 's') + '.</p>' +
     '<div class="actions"><button class="btn" data-snapshot-restore="1">Bring back that copy</button></div>';
@@ -506,7 +519,8 @@ function snapshotRow() {
 function snapshotPrompt() {
   const snap = state.meta.snapshot;
   if (!state.pendingSnapshot || !snap) return '';
-  return '<div class="confirm"><p><b>Put back the copy from the start of ' + snapshotDay(snap.name) + '?</b> ' +
+  return '<div class="confirm"><p><b>Put back the copy from ' + snapshotWhen(snap.name) +
+    ' (' + snapshotDay(snap.name) + ')?</b> ' +
     'The roster, the videos and the settings here are replaced by ' + snap.channels + ' channels and ' +
     snap.videos + ' videos. Anything marked since then is lost. The copy itself stays where it is.</p>' +
     '<div class="actions" style="margin-top:0">' +
