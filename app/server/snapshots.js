@@ -1,0 +1,38 @@
+// A copy of the library beside it, one per day, seven deep.
+//
+// The copy is taken before the first change of a day, so it holds the library as that day found
+// it. That makes it the one thing "reset to factory settings" cannot take: whatever happens
+// afterwards, the library from the start of the day is still a file on the disk.
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const SNAPSHOT_DIR = 'quiet-backups';
+export const SNAPSHOT_KEEP = 7;
+const NAME = /^quiet-\d{4}-\d{2}-\d{2}\.json$/;
+
+export const snapshotDir = dir => path.join(dir, SNAPSHOT_DIR);
+
+// One per day, and never twice: the second save of the day must not overwrite the state the
+// day started with. Returns the file it kept, or '' when there was nothing to copy.
+export function snapshotDaily(dir, file, now = new Date()) {
+  if (!fs.existsSync(file)) return '';
+  const folder = snapshotDir(dir);
+  const target = path.join(folder, 'quiet-' + now.toISOString().slice(0, 10) + '.json');
+  if (!fs.existsSync(target)) {
+    fs.mkdirSync(folder, { recursive: true });
+    try { fs.copyFileSync(file, target); } catch { return ''; }
+  }
+  prune(folder);
+  return target;
+}
+
+// Oldest first by name, which sorts as a date. A copy that cannot be removed is left alone:
+// a full folder is a nuisance, and a failed save is worse.
+function prune(folder, keep = SNAPSHOT_KEEP) {
+  let names;
+  try { names = fs.readdirSync(folder).filter(name => NAME.test(name)).sort(); }
+  catch { return; }
+  for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+    try { fs.rmSync(path.join(folder, name)); } catch { /* left for next time */ }
+  }
+}

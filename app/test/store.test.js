@@ -127,3 +127,29 @@ test('a saved video outlives the channel cap and does not use up a slot', () => 
   assert.equal(merged.videos.some(v => v.id === 'a0000000000'), true, 'the saved video is kept');
   assert.equal(merged.videos.filter(v => v.ch === A).length, 16, 'fifteen newest plus the save');
 });
+
+test('a playhead bookmark survives the store and a check, and new videos start at zero', () => {
+  const cleaned = normalise({
+    videos: [{ id: 'aaaaaaaaaaa', ch: A, title: 'Long one', published: '2026-12-05T18:00:00Z', resume: 317 }]
+  });
+  assert.equal(cleaned.videos[0].resume, 317);
+
+  const merged = mergeVideos(cleaned.videos, [video('aaaaaaaaaaa', A, '2026-12-05T18:00:00.000Z')]);
+  assert.equal(merged.videos[0].resume, 317, 'a feed check must not lose where you stopped');
+
+  const fresh = mergeVideos([], [video('bbbbbbbbbbb', A, '2026-12-06T00:00:00.000Z')]);
+  assert.equal(fresh.videos[0].resume, 0);
+});
+
+test('a playhead out of range is pulled back into one day', () => {
+  const cleaned = normalise({
+    videos: [
+      { id: 'aaaaaaaaaaa', ch: A, title: 'High', published: '2026-12-05T18:00:00Z', resume: 999999 },
+      { id: 'bbbbbbbbbbb', ch: A, title: 'Low', published: '2026-12-05T18:00:00Z', resume: -5 },
+      { id: 'ccccccccccc', ch: A, title: 'Odd', published: '2026-12-05T18:00:00Z', resume: '11' }
+    ]
+  });
+  assert.equal(cleaned.videos.find(v => v.title === 'High').resume, 86400);
+  assert.equal(cleaned.videos.find(v => v.title === 'Low').resume, 0);
+  assert.equal(cleaned.videos.find(v => v.title === 'Odd').resume, 0);
+});

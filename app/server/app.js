@@ -248,6 +248,9 @@ export function createApp({
         const video = data.videos.find(v => v.id === body.id);
         if (!video) { json(res, 404, { error: 'No such video in the store.' }); return; }
         video.watched = body.watched !== false;
+        // A video that is marked watched starts at the beginning next time: a bookmark on it would
+        // only drag you back into something you said you had finished.
+        if (video.watched) video.resume = 0;
         saveStore(dataDir, data);
         json(res, 200, { data });
         return;
@@ -262,7 +265,7 @@ export function createApp({
         }
         const ids = Array.isArray(body.ids) ? new Set(body.ids) : null;
         for (const video of data.videos) {
-          if (!ids || ids.has(video.id)) video.watched = true;
+          if (!ids || ids.has(video.id)) { video.watched = true; video.resume = 0; }
         }
         saveStore(dataDir, data);
         json(res, 200, { data });
@@ -278,6 +281,27 @@ export function createApp({
         video.saved = body.saved !== false;
         saveStore(dataDir, data);
         json(res, 200, { data });
+        return;
+      }
+
+      // ---- the playhead ----
+      // Sent quietly while reading, so a long video opens where it was left. It is a bookmark,
+      // not a mark: nothing is watched, nothing moves on the list.
+      if (route === '/api/position' && req.method === 'POST') {
+        const body = await readJson(req);
+        // A missing or malformed playhead is refused rather than read as "start over": a bad
+        // request must not be able to wipe the bookmark it was meant to keep.
+        const seconds = typeof body.seconds === 'number' ? body.seconds : NaN;
+        if (!Number.isFinite(seconds)) {
+          json(res, 400, { error: 'Send the playhead as a number of seconds.' });
+          return;
+        }
+        const { data } = current();
+        const video = data.videos.find(v => v.id === body.id);
+        if (!video) { json(res, 404, { error: 'No such video in the store.' }); return; }
+        video.resume = Math.max(0, Math.min(86400, Math.round(seconds)));
+        saveStore(dataDir, data);
+        json(res, 200, { resume: video.resume });
         return;
       }
 

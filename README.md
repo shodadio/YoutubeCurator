@@ -26,8 +26,9 @@ start again.
   title. Tapping a card plays it in the picture's place, and a dock above the tabs brings you
   back to whatever is playing. Search filters titles and channels; one *All channels* button
   opens a searchable list of the roster.
-- **Saved** — the videos you kept, newest first. Every card and the player carry a Save button;
-  saving does not move a video, and marking one watched does not remove it from here.
+- **Saved** — the videos you kept, newest first, with the same search box as All. Every card
+  and the player carry a Save button; saving does not move a video, and marking one watched does
+  not remove it from here.
 - **Settings** — roster import, which player to use, SponsorBlock, auto-roll (play the next
   video when one ends, and keeps going through Everything when the current screen runs out of
   cards until you stop it or nothing is left unwatched), export/restore, and the danger zone.
@@ -60,12 +61,18 @@ replaces the roster and keeps the videos already stored.
 SponsorBlock segments are looked up by video id and skipped in the player, including on the
 YouTube source, and the skip is shown in the player rather than happening invisibly.
 
+A video reopens where you stopped it. The playhead is kept with the library, written when you
+pause, finish or close the player, and the player offers *Start over* when it resumes.
+
 ## Your data
 
 Settings → Your data exports one JSON file (`{ app, version, exportedAt, data }`) and restores
 it. A restore replaces what is here rather than merging, and a damaged, unknown or newer-format
 file is refused with the reason. Settings → Danger resets to an empty library or erases
 everything.
+
+Before the first change of each day, the library is copied to `app/data/quiet-backups/`
+as it was found, seven days deep. So a mistaken reset costs a day, not a library.
 
 ## Tests
 
@@ -74,9 +81,9 @@ cd app
 npm test
 ```
 
-The suite covers the roster parser, the Atom reader, the store and its merging rules, backup
-validation, and the HTTP routes including the refusal paths (wrong content type, malformed
-bodies and paths, oversized rosters and streams, concurrent checks).
+The suite covers the roster parser, the Atom reader, the store and its merging rules, the daily
+copies, backup validation, and the HTTP routes including the refusal paths (wrong content type,
+malformed bodies and paths, oversized rosters and streams, concurrent checks).
 
 The same suite runs in GitHub Actions (`.github/workflows/tests.yml`) on every pull request and
 on every push to `main`. Making that check required before a merge needs GitHub Pro: on the Free

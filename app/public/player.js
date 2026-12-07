@@ -14,6 +14,9 @@ export const PIPED_FALLBACK = [
   'pipedapi.leptons.xyz'
 ];
 const PIPED_TIMEOUT = 7000;
+// A bookmark is worth keeping past the opening seconds, and not in the closing ones.
+const RESUME_MIN = 10;
+const RESUME_END = 20;
 const STRIP_NOTE = 'The bar is the video; the blocks are its sponsor reads. \u201cJump here\u201d puts ' +
   'the playhead inside one, so the skip happens in front of you.';
 
@@ -85,7 +88,8 @@ function askInstance(host, id) {
   });
 }
 
-export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, onWatched, onClose, onNotice, onSwitchSource, onFinished, onSave }) {
+export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, startAt = 0,
+  onWatched, onClose, onNotice, onSwitchSource, onFinished, onSave, onPosition }) {
   const state = {
     segments: [],
     segState: 'loading',
@@ -103,6 +107,9 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
   let ytTimer = null;
   let fallbackTimer = null;
   let rolled = false;
+  // Where the playhead is, kept so pausing or closing can hand it back to the library. A few
+  // seconds in is not worth a bookmark, so anything shorter than that starts at the beginning.
+  let lastTime = startAt >= RESUME_MIN ? Math.round(startAt) : 0;
 
   el.innerHTML =
     '<div class="player">' +
@@ -116,12 +123,51 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
         '<button class="btn" data-act="open">Open on YouTube</button>' +
         '<button class="btn" data-act="close">Close</button>' +
       '</div>' +
+      (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
+        ' <button class="quiet-link" data-act="restart">Start over</button></p>' : '') +
     '</div>';
 
   const stage = el.querySelector('.stage');
   const strip = el.querySelector('.strip');
   const note = el.querySelector('.sponsor-note');
   const chain = el.querySelector('.chain');
+  const resumeNote = el.querySelector('.resume-note');
+
+  // ---- the playhead ----
+  // The library is told where this stopped, not every second: pausing, finishing and closing are
+  // the three moments it matters, and each one is a single small request.
+  function report() {
+    if (!onPosition) return;
+    try { onPosition(lastTime); } catch { /* a bookmark that cannot be sent is not a failure */ }
+  }
+
+  // True only when something actually took the jump, so a player that cannot seek can say so
+  // instead of leaving a button that does nothing.
+  function seekTo(seconds) {
+    const media = stage.querySelector('video');
+    if (media && typeof media.currentTime === 'number') { media.currentTime = seconds; return true; }
+    if (yt && typeof yt.seekTo === 'function') {
+      try { yt.seekTo(seconds, true); return true; } catch { return false; }
+    }
+    return false;
+  }
+
+  // A bookmark in the last seconds of a video is the same as finishing it.
+  const canResume = duration => lastTime > 0 && (!duration || lastTime < duration - RESUME_END);
+
+  function dropResume() {
+    lastTime = 0;
+    if (resumeNote) resumeNote.remove();
+  }
+
+  // The note goes away only once the playhead has been past the bookmark and come back to the
+  // opening seconds. A player that reports zero while it is still seeking must not erase the
+  // bookmark it was about to honour.
+  let reachedResume = false;
+  function notePlayed() {
+    if (lastTime >= RESUME_MIN) { reachedResume = true; return; }
+    if (resumeNote && reachedResume) dropResume();
+  }
 
   // ---------- sponsorblock ----------
   function duration() {
@@ -320,6 +366,8 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
       let t;
       try { t = yt.getCurrentTime(); } catch { return; }
       if (typeof t !== 'number' || !Number.isFinite(t)) return;
+      lastTime = Math.round(t);
+      notePlayed();
       drawHead(t);
       skipAt(t, seconds => { try { yt.seekTo(seconds, true); } catch { /* the player refused */ } });
     }, 250);
@@ -347,6 +395,8 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
               paintStrip();
             }
             startTick();
+            if (canResume(reported)) seekTo(lastTime);
+            else dropResume();
             if (beginPlay) {
               try { yt.playVideo(); } catch { /* the browser may refuse the start */ }
               checkStart();
@@ -354,7 +404,8 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
           },
           onStateChange: event => {
             if (event.data === 1 || event.data === 3) { startedOnce = true; startTick(); }
-            else if (event.data === 0) { stopTick(); rollOn(); }
+            else if (event.data === 2) report();
+            else if (event.data === 0) { stopTick(); dropResume(); report(); rollOn(); }
           }
         }
       });
@@ -363,9 +414,13 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     // skip is lost, and that is said out loud rather than hidden.
     fallbackTimer = setTimeout(() => {
       if (destroyed || yt) return;
+      // The embed can still start where the bookmark is, even though nothing here can read its
+      // playhead back. The note goes: a resume this player cannot show would be a promise.
+      const from = lastTime;
       host.innerHTML = '<iframe class="video" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" ' +
         'src="https://www.youtube-nocookie.com/embed/' + video.id + '?rel=0' +
-        (beginPlay ? '&autoplay=1' : '') + '"></iframe>';
+        (beginPlay ? '&autoplay=1' : '') + (from ? '&start=' + from : '') + '"></iframe>';
+      if (resumeNote) resumeNote.remove();
       onNotice('Player API unavailable \u2014 playing the plain embed; skips will not fire here.');
     }, 8000);
   }
@@ -375,13 +430,19 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     const media = stage.querySelector('video');
     media.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(media.duration) && media.duration > 0) { state.liveDur = media.duration; paintStrip(); }
+      if (canResume(media.duration)) { try { media.currentTime = lastTime; } catch { dropResume(); } }
+      else dropResume();
     });
     media.addEventListener('playing', () => { startedOnce = true; });
     media.addEventListener('timeupdate', () => {
+      lastTime = Math.round(media.currentTime);
+      notePlayed();
       drawHead(media.currentTime);
       skipAt(media.currentTime, seconds => { media.currentTime = seconds; });
     });
-    media.addEventListener('ended', rollOn);
+    // Pausing is the moment the reader is most likely to leave: hand the playhead back then.
+    media.addEventListener('pause', () => { if (!media.ended) report(); });
+    media.addEventListener('ended', () => { dropResume(); report(); rollOn(); });
     media.src = url;
     if (beginPlay) {
       const started = media.play();
@@ -482,6 +543,11 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     if (act === 'watch') onWatched(!video.watched);
     else if (act === 'save') onSave(!video.saved);
     else if (act === 'open') window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(video.id), '_blank', 'noopener');
+    // The note goes away when the playhead really is back at the start, not when the button is
+    // pressed: a player that ignores the seek would otherwise say "started over" and not be.
+    else if (act === 'restart') {
+      if (!seekTo(0)) onNotice('This player cannot jump back to the start \u2014 reload the page, or pick another source.');
+    }
     else if (act === 'close') onClose();
     else if (act === 'retry') mountPiped();
     else if (act === 'use-youtube') onSwitchSource('youtube');
@@ -506,6 +572,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     },
     destroy() {
       destroyed = true;
+      report();
       stopTick();
       if (fallbackTimer) clearTimeout(fallbackTimer);
       if (yt && typeof yt.destroy === 'function') { try { yt.destroy(); } catch { /* already gone */ } }

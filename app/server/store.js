@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CHANNEL_ID, VIDEO_ID } from './common.js';
+import { snapshotDaily } from './snapshots.js';
 
 const PLAYERS = ['youtube', 'piped', 'local'];
 
@@ -71,7 +72,9 @@ export function normalise(raw) {
         title: typeof v.title === 'string' && v.title.trim() ? v.title.trim() : id,
         published: isIsoDate(v.published) ? new Date(v.published).toISOString() : '',
         watched: v.watched === true,
-        saved: v.saved === true
+        saved: v.saved === true,
+        // Where the playhead stopped, in whole seconds. 0 means "from the start".
+        resume: Number.isFinite(v.resume) && v.resume > 0 ? Math.min(86400, Math.round(v.resume)) : 0
       });
     }
   }
@@ -131,6 +134,9 @@ export function loadStore(dir) {
 export function saveStore(dir, data) {
   fs.mkdirSync(dir, { recursive: true });
   const file = storePath(dir);
+  // Before today's first change, keep the library as the day found it: that copy is the state a
+  // reset cannot take away.
+  snapshotDaily(dir, file);
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
   fs.renameSync(tmp, file);
@@ -145,9 +151,13 @@ export function mergeVideos(existing, incoming, { perChannel = 15, total = 5000 
   for (const v of incoming) {
     const prior = byId.get(v.id);
     if (prior) {
-      byId.set(v.id, Object.assign({}, v, { watched: prior.watched === true, saved: prior.saved === true }));
+      byId.set(v.id, Object.assign({}, v, {
+        watched: prior.watched === true,
+        saved: prior.saved === true,
+        resume: Number.isFinite(prior.resume) ? prior.resume : 0
+      }));
     } else {
-      byId.set(v.id, Object.assign({}, v, { watched: false, saved: false }));
+      byId.set(v.id, Object.assign({}, v, { watched: false, saved: false, resume: 0 }));
       fresh.add(v.id);
     }
   }
