@@ -615,7 +615,7 @@ async function markSaved(id, saved) {
     // Like a watched mark: an open player keeps playing and only its own buttons flip.
     if (state.open === id && state.player) { state.player.setSaved(saved); renderDock(); }
     else render();
-    toast(saved ? 'Saved \u00b7 it is under Saved' : 'Removed from saved');
+    toast(saved ? 'Saved \u00b7 it is in the Saved screen' : 'Removed from saved');
   } catch (error) { toast(error.message); }
 }
 
