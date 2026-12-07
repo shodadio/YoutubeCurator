@@ -15,6 +15,10 @@ import { isVideoId } from './common.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC = path.join(HERE, '..', 'public');
 const MAX_BODY = 4 * 1024 * 1024;
+// Past the limit there is nothing to keep, but the rest still has to be read: a request paused
+// mid-body cannot be finished by the client, and clients that wait for that never see the 413.
+// This caps how much of an oversized body we are willing to discard before cutting the socket.
+const MAX_DRAIN = 8 * 1024 * 1024;
 // A roster this long is already unusual; past it, one click would mean thousands of outbound
 // requests, so it is refused by name rather than half-checked.
 const MAX_CHANNELS = 5000;
@@ -44,18 +48,25 @@ function json(res, status, value, headers = {}) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let refused = false;
     const chunks = [];
     req.on('data', chunk => {
       size += chunk.length;
+      if (refused) {
+        if (size > MAX_DRAIN) req.destroy();
+        return;
+      }
       if (size > MAX_BODY) {
-        // Stop reading and let the 413 out: destroying the socket here would cut the answer.
-        req.pause();
+        // Answer now, but keep reading and discarding so the client can finish sending and
+        // actually receive the 413 instead of waiting on a socket we stopped draining.
+        refused = true;
+        chunks.length = 0;
         reject(Object.assign(new Error('That request is too large.'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => { if (!refused) resolve(Buffer.concat(chunks).toString('utf8')); });
     req.on('error', reject);
   });
 }
