@@ -61,7 +61,7 @@ test('bad rows are dropped instead of becoming broken screen entries', () => {
   assert.equal(cleaned.settings.pipedApi, 'api.piped.private.coffee');
   assert.equal(cleaned.settings.hideWatched, true);
   assert.equal(cleaned.settings.autoRoll, false);
-  assert.equal(cleaned.settings.posters, false);
+  assert.equal(cleaned.settings.posters, true);
 });
 
 test('merging keeps watched marks and counts only genuinely new videos', () => {

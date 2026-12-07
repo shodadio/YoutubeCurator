@@ -15,9 +15,9 @@ function defaultSettings() {
     pipedApi: 'api.piped.private.coffee',
     sponsorBlock: true,
     autoRoll: false,
-    // Off until asked for: the cards are carried by each channel's colour and initial, and the
-    // app asks nobody for a picture.
-    posters: false
+    // On: a card shows the video's own still, which is the picture the post is about. The
+    // channel's colour and initial stay behind it while it loads, or if it cannot be found.
+    posters: true
   };
 }
 
