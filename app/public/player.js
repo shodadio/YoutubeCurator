@@ -97,6 +97,8 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     attempts: []
   };
   let destroyed = false;
+  let mutedTried = false;
+  let startedOnce = false;
   let yt = null;
   let ytTimer = null;
   let fallbackTimer = null;
@@ -270,6 +272,46 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
       '<button class="btn" data-act="use-youtube">Use the YouTube source</button></div>';
   }
 
+  // ---------- starting the roll ----------
+  // A browser may refuse to start a video with sound when it was not opened by a click. Muted
+  // playback is always allowed, so the next card in the roll is retried with the sound off and
+  // the reader is told, instead of the roll stopping on a paused frame.
+  const MUTED_NOTE = 'The browser blocked the sound, so this one starts muted \u2014 turn it up in the player.';
+
+  function playingNow() {
+    if (yt && typeof yt.getPlayerState === 'function') {
+      try {
+        const state = yt.getPlayerState();
+        return state === 1 || state === 3;
+      } catch { return false; }
+    }
+    const media = stage.querySelector('video');
+    return Boolean(media) && !media.paused && !media.ended;
+  }
+
+  function mutedStart() {
+    if (destroyed || mutedTried || startedOnce) return;
+    mutedTried = true;
+    if (yt && typeof yt.mute === 'function') {
+      try { yt.mute(); yt.playVideo(); } catch { /* nothing left to try */ }
+      onNotice(MUTED_NOTE);
+      return;
+    }
+    const media = stage.querySelector('video');
+    if (!media) return;
+    media.muted = true;
+    onNotice(MUTED_NOTE);
+    const again = media.play();
+    if (again && typeof again.catch === 'function') again.catch(() => { /* the reader can press play */ });
+  }
+
+  // Only a card the roll opened by itself is checked. If it has never played a moment later,
+  // the start was refused rather than slow — and a video the reader paused in that moment is
+  // left alone, because it has played.
+  function checkStart() {
+    setTimeout(() => { if (!destroyed && !startedOnce && !playingNow()) mutedStart(); }, 1500);
+  }
+
   function startTick() {
     stopTick();
     ytTimer = setInterval(() => {
@@ -304,10 +346,13 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
               paintStrip();
             }
             startTick();
-            if (beginPlay) { try { yt.playVideo(); } catch { /* the browser may refuse the start */ } }
+            if (beginPlay) {
+              try { yt.playVideo(); } catch { /* the browser may refuse the start */ }
+              checkStart();
+            }
           },
           onStateChange: event => {
-            if (event.data === 1 || event.data === 3) startTick();
+            if (event.data === 1 || event.data === 3) { startedOnce = true; startTick(); }
             else if (event.data === 0) { stopTick(); rollOn(); }
           }
         }
@@ -330,6 +375,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     media.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(media.duration) && media.duration > 0) { state.liveDur = media.duration; paintStrip(); }
     });
+    media.addEventListener('playing', () => { startedOnce = true; });
     media.addEventListener('timeupdate', () => {
       drawHead(media.currentTime);
       skipAt(media.currentTime, seconds => { media.currentTime = seconds; });
@@ -339,13 +385,13 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     if (beginPlay) {
       const started = media.play();
       if (started && typeof started.catch === 'function') {
-        // Only a refused start is worth saying out loud; a stream that will not load shows its own error.
+        // A refusal is answered with muted playback; a stream that will not load shows its own
+        // error instead.
         started.catch(error => {
-          if (error && error.name === 'NotAllowedError') {
-            onNotice('Your browser blocked the automatic start \u2014 press play to continue.');
-          }
+          if (error && error.name === 'NotAllowedError') mutedStart();
         });
       }
+      checkStart();
     }
   }
 

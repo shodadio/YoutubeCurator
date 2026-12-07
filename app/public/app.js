@@ -523,12 +523,15 @@ function mountSlot() {
       // The roll has left the cards on this screen (New has one per channel), so open the rest
       // in Everything, where the next card is written: a video with no card has nothing to
       // play in. A filter that just ran out would hide it, so the whole list comes back.
-      if (!ids.includes(nextId)) { state.tab = 'all'; state.q = ''; state.ch = null; }
+      const switched = !ids.includes(nextId);
+      if (switched) { state.tab = 'all'; state.q = ''; state.ch = null; }
       state.playNext = true;
       state.open = nextId;
       render();
       scrollToCard(nextId);
-      if (next) toast('Auto-roll \u00b7 ' + next.title);
+      // The list changed on its own, so say why: a silent jump to another screen reads as a bug.
+      if (switched) toast('Auto-roll \u00b7 continuing in Everything');
+      else if (next) toast('Auto-roll \u00b7 ' + next.title);
     }
   });
 }
