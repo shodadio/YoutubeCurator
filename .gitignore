@@ -6,3 +6,12 @@
 /prototype/
 /shodadio-Thenewscurator-*/
 /skills-lock.json
+
+# OS and editor noise: stray files from opening the folder elsewhere.
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
