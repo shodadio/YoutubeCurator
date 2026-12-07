@@ -21,7 +21,7 @@ button{font-family:inherit;letter-spacing:inherit;color:inherit}
 .shell{max-width:720px;margin:0 auto;padding:0 20px 128px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-.masthead{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:26px 0 0}
+.masthead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:26px 0 0}
 .brand{display:flex;align-items:center;gap:9px;font-family:var(--serif);font-size:27px;line-height:1;letter-spacing:-.02em;font-weight:600}
 .brand .mark{width:26px;height:26px;border-radius:5px;display:block;flex:none}
 .dateline{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);white-space:nowrap}
