@@ -1,0 +1,8 @@
+# Local scratch: notes, prototypes and an older copy of the app.
+# None of it is part of Quiet, and it should not show up as pending work.
+/.agents/
+/.claude/
+/agent/
+/prototype/
+/shodadio-Thenewscurator-*/
+/skills-lock.json
