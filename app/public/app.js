@@ -1,5 +1,5 @@
 import { createPlayer, PIPED_FALLBACK } from './player.js';
-import { nextInQueue, openAfterEnd } from './roll.js';
+import { rollTarget } from './roll.js';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -505,14 +505,25 @@ function mountSlot() {
     onNotice: toast,
     onSwitchSource: source => saveSettings({ player: source }),
     onFinished: async () => {
-      const nextId = openAfterEnd({ ids: queueIds(), id: video.id, autoRoll: state.data.settings.autoRoll });
-      // Nothing to open: mark it and leave the player on the end frame, button flipped.
+      const ids = queueIds();
+      const nextId = rollTarget({
+        queueIds: ids,
+        libraryIds: state.data.videos.map(v => v.id),
+        watchedIds: state.data.videos.filter(v => v.watched).map(v => v.id),
+        id: video.id,
+        autoRoll: state.data.settings.autoRoll
+      });
+      // Nothing unwatched left anywhere: mark it and leave the player on the end frame.
       if (!nextId) { await saveWatched(video.id, true); return; }
       const next = state.data.videos.find(v => v.id === nextId);
       // Mark first, then open the next card: one render instead of two, so the player that is
       // about to start is not torn down and rebuilt underneath itself.
       await markFinished(video.id);
       if (state.open !== video.id) return; // closed or moved on while the mark was in flight
+      // The roll has left the cards on this screen (New has one per channel), so open the rest
+      // in Everything, where the next card is written: a video with no card has nothing to
+      // play in. A filter that just ran out would hide it, so the whole list comes back.
+      if (!ids.includes(nextId)) { state.tab = 'all'; state.q = ''; state.ch = null; }
       state.playNext = true;
       state.open = nextId;
       render();

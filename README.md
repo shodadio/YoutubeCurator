@@ -27,7 +27,8 @@ title. Tapping a card plays it in the picture's place, and a dock above the tabs
 to whatever is playing. Search filters titles and channels; one *All channels* button opens a
 searchable list of the roster.
 - **Settings** — roster import, which player to use, SponsorBlock, auto-roll (play the next
-  video when one ends), export/restore, and the danger zone.
+  video when one ends, and keeps going through Everything when the current screen runs out of
+  cards until you stop it or nothing is left unwatched), export/restore, and the danger zone.
 
 Videos are checked when you open the app (if *Refresh when I open the app* is on) or when you
 ask it to check. There is no polling and no scheduled job.

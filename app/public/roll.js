@@ -9,8 +9,20 @@ export function nextInQueue(ids, id) {
   return at >= 0 ? ids[at + 1] || '' : '';
 }
 
-// Which card an ended video opens, if any. With the roll on it is the next card down the screen;
-// with the roll off, or at the end of the list, nothing opens and the player stays where it is.
-export function openAfterEnd({ ids, id, autoRoll }) {
-  return autoRoll ? nextInQueue(ids, id) : '';
+// Which card an ended video opens, if any. The roll walks the cards on screen first; when that
+// list runs out it keeps going through the rest of the library, newest first, skipping anything
+// already watched. So it stops when the reader stops it or nothing unwatched is left — not when
+// the current screen happens to have run out of cards (New shows one per channel).
+export function rollTarget({ queueIds, libraryIds, watchedIds, id, autoRoll }) {
+  if (!autoRoll) return '';
+
+  const onScreen = nextInQueue(queueIds, id);
+  if (onScreen) return onScreen;
+
+  const at = libraryIds.indexOf(id);
+  for (let i = at >= 0 ? at + 1 : 0; i < libraryIds.length; i += 1) {
+    const candidate = libraryIds[i];
+    if (candidate !== id && !watchedIds.includes(candidate)) return candidate;
+  }
+  return '';
 }
