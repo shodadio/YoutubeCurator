@@ -26,6 +26,16 @@ export function snapshotDaily(dir, file, now = new Date()) {
   return target;
 }
 
+// The newest copy on disk, or null. Parsing is the caller's job: this module owns the folder, not
+// the shape of a library.
+export function newestSnapshot(dir) {
+  let names;
+  try { names = fs.readdirSync(snapshotDir(dir)).filter(name => NAME.test(name)).sort(); }
+  catch { return null; }
+  const name = names[names.length - 1];
+  return name ? { name, file: path.join(snapshotDir(dir), name) } : null;
+}
+
 // Oldest first by name, which sorts as a date. A copy that cannot be removed is left alone:
 // a full folder is a nuisance, and a failed save is worse.
 function prune(folder, keep = SNAPSHOT_KEEP) {

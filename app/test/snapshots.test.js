@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { snapshotDaily, snapshotDir, SNAPSHOT_KEEP } from '../server/snapshots.js';
+import { snapshotDaily, snapshotDir, newestSnapshot, SNAPSHOT_KEEP } from '../server/snapshots.js';
 import { saveStore, emptyState, storePath } from '../server/store.js';
 
 const copies = dir => {
@@ -69,4 +69,16 @@ test('a file that is not one of the copies is left alone', t => {
   fs.writeFileSync(path.join(snapshotDir(dir), 'notes.txt'), 'keep me');
   saveStore(dir, emptyState());
   assert.equal(fs.existsSync(path.join(snapshotDir(dir), 'notes.txt')), true);
+});
+
+test('the newest copy is the one offered back', t => {
+  const dir = tempDir(t);
+  assert.equal(newestSnapshot(dir), null, 'no folder, nothing to offer');
+
+  fs.mkdirSync(snapshotDir(dir), { recursive: true });
+  fs.writeFileSync(path.join(snapshotDir(dir), 'quiet-2026-11-08.json'), '{}');
+  fs.writeFileSync(path.join(snapshotDir(dir), 'quiet-2026-11-10.json'), '{}');
+  fs.writeFileSync(path.join(snapshotDir(dir), 'notes.txt'), 'not a copy');
+
+  assert.equal(newestSnapshot(dir).name, 'quiet-2026-11-10.json');
 });
