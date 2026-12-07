@@ -328,8 +328,10 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
   function playingNow() {
     if (yt && typeof yt.getPlayerState === 'function') {
       try {
+        // Buffering is not playing: a refused start can sit at that state forever, and counting
+        // it as playing is what leaves the roll waiting for a press.
         const state = yt.getPlayerState();
-        return state === 1 || state === 3;
+        return state === 1;
       } catch { return false; }
     }
     const media = stage.querySelector('video');
@@ -385,7 +387,10 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       yt = new YT.Player(host, {
         host: 'https://www.youtube-nocookie.com',
         videoId: video.id,
-        playerVars: { rel: 0, playsinline: 1 },
+        // autoplay only when the roll just moved here, and it is the only start asked for:
+        // YouTube starts the player itself, so a play call here as well would say the same
+        // thing twice.
+        playerVars: { rel: 0, playsinline: 1, autoplay: beginPlay ? 1 : 0 },
         events: {
           onReady: () => {
             if (fallbackTimer) clearTimeout(fallbackTimer);
@@ -397,13 +402,16 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
             startTick();
             if (canResume(reported)) seekTo(lastTime);
             else dropResume();
-            if (beginPlay) {
-              try { yt.playVideo(); } catch { /* the browser may refuse the start */ }
-              checkStart();
-            }
+            // Nothing to press here: the player was already asked to autoplay when it was
+            // built. Only a refusal needs an answer, and that is the muted retry below.
+            if (beginPlay) checkStart();
           },
           onStateChange: event => {
-            if (event.data === 1 || event.data === 3) { startedOnce = true; startTick(); }
+            // Only real playback counts as started. Buffering can arrive while a refused
+            // autoplay sits on its poster, and treating that as a start would skip the muted
+            // retry and leave the roll paused.
+            if (event.data === 1) { startedOnce = true; startTick(); }
+            else if (event.data === 3) startTick();
             else if (event.data === 2) report();
             else if (event.data === 0) { stopTick(); dropResume(); report(); rollOn(); }
           }
