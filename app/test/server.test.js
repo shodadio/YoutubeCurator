@@ -122,11 +122,11 @@ test('settings are validated, not taken on trust', async t => {
   const ignored = await (await post(base, '/api/settings', { autoRoll: 'yes please' })).json();
   assert.equal(ignored.data.settings.autoRoll, false);
 
-  const postersOn = await (await post(base, '/api/settings', { posters: true })).json();
-  assert.equal(postersOn.data.settings.posters, true);
-  // A junk value falls back to the default, which is off: no picture is requested unless asked.
+  const postersOff = await (await post(base, '/api/settings', { posters: false })).json();
+  assert.equal(postersOff.data.settings.posters, false);
+  // A junk value falls back to the default, which is on: a picture is asked for unless turned off.
   const postersJunk = await (await post(base, '/api/settings', { posters: 'no pictures' })).json();
-  assert.equal(postersJunk.data.settings.posters, false);
+  assert.equal(postersJunk.data.settings.posters, true);
 });
 
 test('export then import restores, and reset clears', async t => {
