@@ -331,3 +331,24 @@ test('an enormous body is refused rather than buffered', async t => {
   });
   assert.equal(res.status, 413);
 });
+
+test('a video is saved, survives a check, and travels in a backup', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const id = first.data.videos[0].id;
+
+  const saved = await (await post(base, '/api/saved', { id, saved: true })).json();
+  assert.equal(saved.data.videos.find(v => v.id === id).saved, true);
+
+  const checked = await (await post(base, '/api/refresh')).json();
+  assert.equal(checked.data.videos.find(v => v.id === id).saved, true);
+
+  const exported = JSON.parse(await (await fetch(base + '/api/export')).text());
+  assert.equal(exported.data.videos.find(v => v.id === id).saved, true);
+
+  const off = await (await post(base, '/api/saved', { id, saved: false })).json();
+  assert.equal(off.data.videos.find(v => v.id === id).saved, false);
+
+  assert.equal((await post(base, '/api/saved', { id: 'zzzzzzzzzzz', saved: true })).status, 404);
+});

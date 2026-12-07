@@ -4,7 +4,9 @@
 import { normalise } from './store.js';
 
 export const BACKUP_APP = 'quiet';
-export const BACKUP_VERSION = 1;
+// Version 2 adds the saved mark. An older build refuses a version 2 file rather than
+// restoring it and dropping every save it cannot read.
+export const BACKUP_VERSION = 2;
 
 export function buildBackup(data, now = new Date()) {
   return {
@@ -14,7 +16,8 @@ export function buildBackup(data, now = new Date()) {
     data: {
       channels: data.channels.map(c => ({ id: c.id, name: c.name, handle: c.handle })),
       videos: data.videos.map(v => ({
-        id: v.id, ch: v.ch, title: v.title, published: v.published, watched: v.watched === true
+        id: v.id, ch: v.ch, title: v.title, published: v.published,
+        watched: v.watched === true, saved: v.saved === true
       })),
       settings: Object.assign({}, data.settings)
     }

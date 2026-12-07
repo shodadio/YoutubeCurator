@@ -85,7 +85,7 @@ function askInstance(host, id) {
   });
 }
 
-export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, onWatched, onClose, onNotice, onSwitchSource, onFinished }) {
+export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, onWatched, onClose, onNotice, onSwitchSource, onFinished, onSave }) {
   const state = {
     segments: [],
     segState: 'loading',
@@ -112,6 +112,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
       '<div class="chain"></div>' +
       '<div class="actions">' +
         '<button class="btn primary" data-act="watch">' + (video.watched ? 'Mark unwatched' : 'Mark watched') + '</button>' +
+        '<button class="btn" data-act="save">' + (video.saved ? 'Saved' : 'Save') + '</button>' +
         '<button class="btn" data-act="open">Open on YouTube</button>' +
         '<button class="btn" data-act="close">Close</button>' +
       '</div>' +
@@ -479,6 +480,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
     if (!button) return;
     const act = button.dataset.act;
     if (act === 'watch') onWatched(!video.watched);
+    else if (act === 'save') onSave(!video.saved);
     else if (act === 'open') window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(video.id), '_blank', 'noopener');
     else if (act === 'close') onClose();
     else if (act === 'retry') mountPiped();
@@ -495,6 +497,12 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, on
       video.watched = watched;
       const button = el.querySelector('[data-act="watch"]');
       if (button) button.textContent = watched ? 'Mark unwatched' : 'Mark watched';
+    },
+    // The same in-place label flip for a save, so the video does not restart under you.
+    setSaved(saved) {
+      video.saved = saved;
+      const button = el.querySelector('[data-act="save"]');
+      if (button) button.textContent = saved ? 'Saved' : 'Save';
     },
     destroy() {
       destroyed = true;

@@ -102,3 +102,28 @@ test('two channels are capped separately', () => {
   assert.equal(merged.videos.filter(v => v.ch === A).length, 15);
   assert.equal(merged.videos.filter(v => v.ch === B).length, 15);
 });
+
+test('a saved mark survives the store and a check, and new videos start unsaved', () => {
+  const cleaned = normalise({
+    videos: [{ id: 'aaaaaaaaaaa', ch: A, title: 'Kept', published: '2026-12-05T18:00:00Z', saved: true }]
+  });
+  assert.equal(cleaned.videos[0].saved, true);
+
+  const merged = mergeVideos(cleaned.videos, [video('aaaaaaaaaaa', A, '2026-12-05T18:00:00.000Z')]);
+  assert.equal(merged.videos[0].saved, true, 'a feed check must not lose what was saved');
+
+  const fresh = mergeVideos([], [video('bbbbbbbbbbb', A, '2026-12-06T00:00:00.000Z')]);
+  assert.equal(fresh.videos[0].saved, false);
+});
+
+test('a saved video outlives the channel cap and does not use up a slot', () => {
+  const existing = Array.from({ length: 15 }, (_, i) =>
+    video('a' + String(i).padStart(10, '0'), A, new Date(Date.UTC(2026, 10, 1 + i)).toISOString()));
+  existing[0].saved = true;
+  const incoming = Array.from({ length: 15 }, (_, i) =>
+    video('b' + String(i).padStart(10, '0'), A, new Date(Date.UTC(2026, 11, 1 + i)).toISOString()));
+
+  const merged = mergeVideos(existing, incoming);
+  assert.equal(merged.videos.some(v => v.id === 'a0000000000'), true, 'the saved video is kept');
+  assert.equal(merged.videos.filter(v => v.ch === A).length, 16, 'fifteen newest plus the save');
+});

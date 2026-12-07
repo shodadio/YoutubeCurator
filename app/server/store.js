@@ -70,7 +70,8 @@ export function normalise(raw) {
         ch: typeof v.ch === 'string' ? v.ch : '',
         title: typeof v.title === 'string' && v.title.trim() ? v.title.trim() : id,
         published: isIsoDate(v.published) ? new Date(v.published).toISOString() : '',
-        watched: v.watched === true
+        watched: v.watched === true,
+        saved: v.saved === true
       });
     }
   }
@@ -144,19 +145,24 @@ export function mergeVideos(existing, incoming, { perChannel = 15, total = 5000 
   for (const v of incoming) {
     const prior = byId.get(v.id);
     if (prior) {
-      byId.set(v.id, Object.assign({}, v, { watched: prior.watched === true }));
+      byId.set(v.id, Object.assign({}, v, { watched: prior.watched === true, saved: prior.saved === true }));
     } else {
-      byId.set(v.id, Object.assign({}, v, { watched: false }));
+      byId.set(v.id, Object.assign({}, v, { watched: false, saved: false }));
       fresh.add(v.id);
     }
   }
   const list = orderVideos(Array.from(byId.values()));
+  // A saved video is kept however old it gets, and it does not use up its channel's fifteen:
+  // the reader asked for that one by hand, so a later check must not quietly drop it.
+  const pinned = new Set(list.filter(v => v.saved === true).map(v => v.id));
   const per = new Map();
   const kept = [];
   for (const v of list) {
-    const count = per.get(v.ch) || 0;
-    if (count >= perChannel) continue;
-    per.set(v.ch, count + 1);
+    if (!pinned.has(v.id)) {
+      const count = per.get(v.ch) || 0;
+      if (count >= perChannel) continue;
+      per.set(v.ch, count + 1);
+    }
     kept.push(v);
   }
   // `added` is what the reader is told about, so it counts only the videos that were kept.

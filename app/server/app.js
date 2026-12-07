@@ -269,6 +269,18 @@ export function createApp({
         return;
       }
 
+      // ---- saving ----
+      if (route === '/api/saved' && req.method === 'POST') {
+        const body = await readJson(req);
+        const { data } = current();
+        const video = data.videos.find(v => v.id === body.id);
+        if (!video) { json(res, 404, { error: 'No such video in the store.' }); return; }
+        video.saved = body.saved !== false;
+        saveStore(dataDir, data);
+        json(res, 200, { data });
+        return;
+      }
+
       // ---- settings ----
       if (route === '/api/settings' && req.method === 'POST') {
         const body = await readJson(req);
