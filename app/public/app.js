@@ -72,6 +72,21 @@ function dayLabel(key) {
   return date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
+// A day heading whenever the date changes, so a long list reads as days rather than one run.
+function dayList(videos) {
+  let lastDay = null;
+  let body = '';
+  for (const video of videos) {
+    const key = dayKey(video.published);
+    if (key !== lastDay) {
+      body += '<div class="day"><span>' + dayLabel(key) + '</span><i></i></div>';
+      lastDay = key;
+    }
+    body += cardHTML(video);
+  }
+  return body;
+}
+
 const chanOf = id => state.data.channels.find(c => c.id === id);
 
 function thumbStyle(channelId) {
@@ -117,6 +132,7 @@ function cardHTML(video) {
     '</article>';
   }
 
+  const saved = video.saved === true;
   return '<article class="card' + (video.watched ? ' is-seen' : '') + '" data-card="' + esc(video.id) + '">' +
     '<button class="card-hit" data-open="' + esc(video.id) + '">' +
       '<span class="poster" style="' + thumbStyle(video.ch) + '">' +
@@ -135,6 +151,9 @@ function cardHTML(video) {
         '</span>' +
       '</span>' +
     '</button>' +
+    '<button class="card-save" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
+      'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
+      (saved ? 'Saved' : 'Save') + '</button>' +
   '</article>';
 }
 
@@ -205,7 +224,9 @@ function visibleVideos() {
 
 // The cards on this screen, in order: what "next" is measured against.
 function queueIds() {
-  return (state.tab === 'all' ? visibleVideos() : unreadVideos()).map(v => v.id);
+  return (state.tab === 'all' ? visibleVideos()
+    : state.tab === 'saved' ? savedVideos()
+    : unreadVideos()).map(v => v.id);
 }
 
 function screenAll() {
@@ -244,17 +265,30 @@ function screenAll() {
       '<button class="quiet-link" data-clear="1">Clear filters</button></div>' + sheet;
   }
 
-  let lastDay = null;
-  let body = '';
-  for (const video of visible) {
-    const key = dayKey(video.published);
-    if (key !== lastDay) {
-      body += '<div class="day"><span>' + dayLabel(key) + '</span><i></i></div>';
-      lastDay = key;
-    }
-    body += cardHTML(video);
+  return head + '<div class="list" style="border-top:0;margin-top:6px">' + dayList(visible) + '</div>' + sheet;
+}
+
+// ---------- Saved ----------
+// A save is a mark on the card, not a second library: the video stays where it was and only
+// gains a flag, so a save survives every check and a watched mark changes nothing about it.
+function savedVideos() {
+  return state.data.videos.filter(video => video.saved === true);
+}
+
+function screenSaved() {
+  const saved = savedVideos();
+  const head = '<div class="screen-bar"><h1 class="screen-title">Saved</h1>' +
+    '<span class="dateline">' + saved.length + ' video' + (saved.length === 1 ? '' : 's') + '</span></div>';
+
+  if (!saved.length) {
+    return head + '<div class="empty"><h3>Nothing saved yet</h3>' +
+      '<p>Tap Save on a card, or in the player, and the video lands here. Marking it watched ' +
+      'does not take it away.</p></div>';
   }
-  return head + '<div class="list" style="border-top:0;margin-top:6px">' + body + '</div>' + sheet;
+
+  return head + '<p class="screen-sub">Kept on this machine, newest first. Nothing here is ' +
+    'removed because you watched it.</p>' +
+    '<div class="list" style="border-top:0;margin-top:6px">' + dayList(saved) + '</div>';
 }
 
 // How many stored videos each channel has, so the sheet can say what a pick will show.
@@ -456,14 +490,19 @@ function renderDock() {
   if (!el) return;
   const video = state.open ? state.data.videos.find(v => v.id === state.open) : null;
   // No player, no dock: it names the thing that is actually playing on this screen.
-  const show = Boolean(video) && Boolean(state.player) && (state.tab === 'new' || state.tab === 'all');
+  const show = Boolean(video) && Boolean(state.player) &&
+    (state.tab === 'new' || state.tab === 'all' || state.tab === 'saved');
   el.hidden = !show;
   if (!show) { el.innerHTML = ''; return; }
   const channel = chanOf(video.ch);
+  const saved = video.saved === true;
   el.innerHTML = '<button class="dock-main" data-dock-show="1">' +
       '<span class="dock-k">Playing' + (channel ? ' \u00b7 ' + esc(channel.name) : '') + '</span>' +
       '<span class="dock-t">' + esc(video.title) + '</span>' +
     '</button>' +
+    '<button class="dock-x" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
+      'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
+      (saved ? 'Saved' : 'Save') + '</button>' +
     '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>';
 }
 
@@ -471,6 +510,7 @@ function render() {
   if (!state.data) return;
   $('#view').innerHTML = state.tab === 'new' ? screenNew()
     : state.tab === 'all' ? screenAll()
+    : state.tab === 'saved' ? screenSaved()
     : screenSettings();
 
   document.body.classList.toggle('is-sheet', Boolean(state.sheet));
@@ -501,6 +541,7 @@ function mountSlot() {
     ytdlp: state.meta.ytdlp,
     beginPlay,
     onWatched: watched => saveWatched(video.id, watched),
+    onSave: saved => markSaved(video.id, saved),
     onClose: () => { state.open = null; render(); },
     onNotice: toast,
     onSwitchSource: source => saveSettings({ player: source }),
@@ -564,6 +605,17 @@ async function saveWatched(id, watched) {
     else render();
     updateChrome();
     toast(watched ? 'Marked watched' : 'Marked unwatched');
+  } catch (error) { toast(error.message); }
+}
+
+async function markSaved(id, saved) {
+  try {
+    const res = await api('/api/saved', { method: 'POST', body: { id, saved } });
+    state.data = res.data;
+    // Like a watched mark: an open player keeps playing and only its own buttons flip.
+    if (state.open === id && state.player) { state.player.setSaved(saved); renderDock(); }
+    else render();
+    toast(saved ? 'Saved \u00b7 it is under Saved' : 'Removed from saved');
   } catch (error) { toast(error.message); }
 }
 
@@ -652,6 +704,12 @@ async function applyReset() {
 document.addEventListener('click', event => {
   const tab = event.target.closest('.tab');
   if (tab) { state.tab = tab.dataset.tab; state.open = null; setSheet(false); return; }
+
+  const saveButton = event.target.closest('[data-save]');
+  if (saveButton) {
+    markSaved(saveButton.dataset.save, saveButton.getAttribute('aria-pressed') !== 'true');
+    return;
+  }
 
   const row = event.target.closest('[data-open]');
   if (row) {

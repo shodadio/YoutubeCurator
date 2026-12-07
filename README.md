@@ -19,13 +19,15 @@ has no runtime dependencies.
 The library is written to `app/data/quiet.json`. Delete that file, or use Settings → Danger, to
 start again.
 
-## The three screens
+## The four screens
 
 - **New** — only the newest video from each channel, so a quiet subscription list stays quiet.
 - **All** — everything known, in chronological order, as cards: the 16:9 picture, then the
-title. Tapping a card plays it in the picture's place, and a dock above the tabs brings you back
-to whatever is playing. Search filters titles and channels; one *All channels* button opens a
-searchable list of the roster.
+  title. Tapping a card plays it in the picture's place, and a dock above the tabs brings you
+  back to whatever is playing. Search filters titles and channels; one *All channels* button
+  opens a searchable list of the roster.
+- **Saved** — the videos you kept, newest first. Every card and the player carry a Save button;
+  saving does not move a video, and marking one watched does not remove it from here.
 - **Settings** — roster import, which player to use, SponsorBlock, auto-roll (play the next
   video when one ends, and keeps going through Everything when the current screen runs out of
   cards until you stop it or nothing is left unwatched), export/restore, and the danger zone.
@@ -85,7 +87,7 @@ plan, branch protection and rulesets are only available for public repositories.
 ```
 app/
   server/        HTTP routes, Atom fetching, store, roster parsing, backup, yt-dlp
-  public/        the three screens, styles, and the player
+  public/        the four screens, styles, and the player
   test/          node:test suites
   sample/        a two-channel subscriptions.csv to try the import
   data/          your library (created on first run, not in git)

@@ -8,7 +8,10 @@ const A = 'UCXuqSBlHAE6Xw-yeJA0Tunw';
 function library() {
   const data = emptyState();
   data.channels = [{ id: A, name: 'Linus Tech Tips', handle: '' }];
-  data.videos = [{ id: 'aaaaaaaaaaa', ch: A, title: 'A video', published: '2026-12-05T18:00:00.000Z', watched: true }];
+  data.videos = [{
+    id: 'aaaaaaaaaaa', ch: A, title: 'A video', published: '2026-12-05T18:00:00.000Z',
+    watched: true, saved: true
+  }];
   return data;
 }
 
@@ -16,13 +19,14 @@ test('export writes the envelope and a round trip restores it', () => {
   const text = JSON.stringify(buildBackup(library(), new Date('2026-12-06T10:00:00Z')));
   const parsed = JSON.parse(text);
   assert.equal(parsed.app, 'quiet');
-  assert.equal(parsed.version, 1);
+  assert.equal(parsed.version, 2);
   assert.equal(parsed.exportedAt, '2026-12-06T10:00:00.000Z');
 
   const read = readBackup(text);
   assert.equal(read.ok, true);
   assert.equal(read.data.channels.length, 1);
   assert.equal(read.data.videos[0].watched, true);
+  assert.equal(read.data.videos[0].saved, true);
   assert.equal(read.exportedAt, Date.parse('2026-12-06T10:00:00Z'));
 });
 
@@ -30,7 +34,7 @@ test('refuses files it does not understand', () => {
   assert.match(readBackup('not json').error, /not valid JSON/);
   assert.match(readBackup('[]').error, /not a Quiet backup/);
   assert.match(readBackup(JSON.stringify({ app: 'other' })).error, /not written by Quiet/);
-  assert.match(readBackup(JSON.stringify({ app: 'quiet', version: 2, data: {} })).error, /newer version/);
+  assert.match(readBackup(JSON.stringify({ app: 'quiet', version: 3, data: {} })).error, /newer version/);
   assert.match(readBackup(JSON.stringify({ app: 'quiet', version: 1 })).error, /no library/);
   assert.match(readBackup(JSON.stringify({ app: 'quiet', version: 1, data: { channels: 'x', videos: [] } })).error, /no roster/);
 });

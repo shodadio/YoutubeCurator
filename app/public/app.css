@@ -47,6 +47,7 @@ button{font-family:inherit;letter-spacing:inherit;color:inherit}
   color:var(--ink2);cursor:pointer;
 }
 .dock-x:hover{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.dock-x[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .tabs{display:flex;justify-content:center;gap:34px;padding:13px 0 calc(13px + env(safe-area-inset-bottom))}
 .tab{
   appearance:none;background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;
@@ -64,7 +65,7 @@ button{font-family:inherit;letter-spacing:inherit;color:inherit}
 
 /* ---- cards: the picture is the post ---- */
 .list{margin-top:14px;border-top:1px solid var(--rule)}
-.card{border-bottom:1px solid var(--rule)}
+.card{position:relative;border-bottom:1px solid var(--rule)}
 .card-hit{
   appearance:none;display:block;width:100%;padding:16px 0 18px;cursor:pointer;text-align:left;
   background:none;border:0;
@@ -84,6 +85,17 @@ button{font-family:inherit;letter-spacing:inherit;color:inherit}
 .card.is-seen .title{color:var(--ink2);font-weight:400}
 .card .meta{font-size:11.5px;color:var(--ink3);display:flex;gap:7px;align-items:center;flex-wrap:wrap}
 .card.is-playing{padding:16px 0 18px;background:rgba(138,90,36,.05)}
+/* Sits on the picture's top corner, so saving never changes the card's height or the list's order. */
+.card-save{
+  position:absolute;top:24px;right:8px;z-index:1;
+  appearance:none;border:1px solid rgba(246,241,231,.6);border-radius:999px;
+  background:rgba(18,16,14,.66);color:#f6f1e7;
+  min-height:34px;padding:0 13px;display:inline-flex;align-items:center;
+  font-size:10px;letter-spacing:.09em;text-transform:uppercase;font-weight:600;
+  cursor:pointer;
+}
+.card-save:hover{background:rgba(18,16,14,.9)}
+.card-save[aria-pressed="true"]{border-color:var(--paper);background:var(--paper);color:var(--ink)}
 .meta .ch{color:var(--ink2)}
 .dot{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none;display:inline-block}
 
