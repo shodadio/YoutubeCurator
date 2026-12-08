@@ -14,19 +14,29 @@ const NAME = /^(?:quiet|youtubecurator)-\d{4}-\d{2}-\d{2}\.json$/;
 
 export const snapshotDir = dir => path.join(dir, SNAPSHOT_DIR);
 
+// The folder carried the old app name, as the library did. It is moved into place once, and when
+// the move is refused the copies are read where they are instead of reported as missing.
 function adoptLegacyFolder(dir) {
+  const folder = snapshotDir(dir);
+  const older = path.join(dir, LEGACY_DIR);
   try {
-    const older = path.join(dir, LEGACY_DIR);
-    if (!fs.existsSync(snapshotDir(dir)) && fs.existsSync(older)) fs.renameSync(older, snapshotDir(dir));
-  } catch { /* the copies stay where they are, and the library is unaffected */ }
+    if (!fs.existsSync(folder) && fs.existsSync(older)) fs.renameSync(older, folder);
+    return { folder };
+  } catch (error) {
+    return {
+      folder: older,
+      notice: 'The daily copies could not be moved to ' + SNAPSHOT_DIR + '/ (' + error.message +
+        '), so they are being read as ' + LEGACY_DIR + '/.'
+    };
+  }
 }
 
 // One per day, and never twice: the second save of the day must not overwrite the state the
 // day started with. Returns the file it kept, or '' when there was nothing to copy.
 export function snapshotDaily(dir, file, now = new Date()) {
   if (!fs.existsSync(file)) return '';
-  adoptLegacyFolder(dir);
-  const folder = snapshotDir(dir);
+  // A folder that stayed under its old name keeps the new copies too, so they stay together.
+  const { folder } = adoptLegacyFolder(dir);
   const target = path.join(folder, 'youtubecurator-' + now.toISOString().slice(0, 10) + '.json');
   if (!fs.existsSync(target)) {
     fs.mkdirSync(folder, { recursive: true });
@@ -39,12 +49,13 @@ export function snapshotDaily(dir, file, now = new Date()) {
 // The newest copy on disk, or null. Parsing is the caller's job: this module owns the folder, not
 // the shape of a library.
 export function newestSnapshot(dir) {
-  adoptLegacyFolder(dir);
+  const { folder, notice } = adoptLegacyFolder(dir);
   let names;
-  try { names = fs.readdirSync(snapshotDir(dir)).filter(name => NAME.test(name)).sort(); }
+  try { names = fs.readdirSync(folder).filter(name => NAME.test(name)).sort(); }
   catch { return null; }
   const name = names[names.length - 1];
-  return name ? { name, file: path.join(snapshotDir(dir), name) } : null;
+  // `notice` is why the folder stayed where it is; it is empty when nothing was refused.
+  return name ? { name, file: path.join(folder, name), notice: notice || '' } : null;
 }
 
 // Oldest first by name, which sorts as a date. A copy that cannot be removed is left alone:

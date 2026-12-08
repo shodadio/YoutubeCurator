@@ -110,17 +110,18 @@ export function createApp({
 
   const current = () => loadStore(dataDir);
 
-  // The newest daily copy, read and cleaned the same way the library itself is. Null when there is
-  // no copy, or when the newest one cannot be read: a button that offers nothing beats one that
-  // offers a damaged file.
+  // The newest daily copy, read and cleaned the same way the library itself is. A name means there
+  // is a copy to offer; when there is none, or the newest one cannot be read, only the reason the
+  // folder stayed put is worth keeping. A button that offers nothing beats one that offers a
+  // damaged file.
   function snapshotInfo() {
     const newest = newestSnapshot(dataDir);
     if (!newest) return null;
     try {
       const data = normalise(JSON.parse(fs.readFileSync(newest.file, 'utf8')));
-      if (!data.channels.length && !data.videos.length) return null;
-      return { name: newest.name, channels: data.channels.length, videos: data.videos.length, data };
-    } catch { return null; }
+      if (!data.channels.length && !data.videos.length) return { notice: newest.notice };
+      return { name: newest.name, channels: data.channels.length, videos: data.videos.length, data, notice: newest.notice };
+    } catch { return { notice: newest.notice }; }
   }
 
   // One check at a time: a second click, or a hostile client, joins the check already in flight
@@ -193,14 +194,18 @@ export function createApp({
       // ---- reading state ----
       if (route === '/api/state' && req.method === 'GET') {
         const { data, error, notice } = current();
+        const copy = snapshotInfo();
         json(res, 200, {
           data,
           meta: Object.assign({}, data.meta, {
             ytdlp: await ytdlpOnce(),
-            // A bad file, or a library still under its old name: either way, say why in Settings.
-            storeError: error || notice || '',
-            // What Settings can offer to bring back, without reading the copy again.
-            snapshot: (info => info && { name: info.name, channels: info.channels, videos: info.videos })(snapshotInfo())
+            // A bad file, or a library or a folder still under its old name: say why in Settings.
+            storeError: [error, notice, copy && copy.notice].filter(Boolean).join(' '),
+            // What Settings can offer to bring back, without reading the copy again. The folder may
+            // have stayed put, so the copy is offered from wherever it was read.
+            snapshot: copy && copy.name
+              ? { name: copy.name, channels: copy.channels, videos: copy.videos }
+              : null
           })
         });
         return;
@@ -327,7 +332,7 @@ export function createApp({
       // the same way a restore does; the copy itself is left where it is.
       if (route === '/api/snapshots/restore' && req.method === 'POST') {
         const info = snapshotInfo();
-        if (!info) {
+        if (!info || !info.name) {
           json(res, 400, { error: 'There is no daily copy to bring back yet. One is kept at the start of each day.' });
           return;
         }
