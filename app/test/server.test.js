@@ -8,9 +8,9 @@ import { createApp } from '../server/app.js';
 
 const A = 'UCXuqSBlHAE6Xw-yeJA0Tunw';
 const B = 'UCBJycsmduvYEL83R_U4JriQ';
-const CSV = 'Channel Id,Channel Url,Channel Title\n' +
-  `${A},http://www.youtube.com/channel/${A},Linus Tech Tips\n` +
-  `${B},http://www.youtube.com/channel/${B},MKBHD\n`;
+const CSV = 'Channel Id,Channel Url,Channel Title\\n' +
+  `${A},http://www.youtube.com/channel/${A},Linus Tech Tips\\n` +
+  `${B},http://www.youtube.com/channel/${B},MKBHD\\n`;
 
 function feedFor(channelId) {
   const videoId = channelId === A ? 'aaaaaaaaaaa' : 'bbbbbbbbbbb';
@@ -61,7 +61,7 @@ test('a roster is imported and replaces the previous one', async t => {
   assert.equal(first.report.format, 'csv');
 
   const second = await (await post(base, '/api/roster', {
-    text: `Channel Id,Channel Url,Channel Title\n${A},,Only one\n`, filename: 'again.csv'
+    text: `Channel Id,Channel Url,Channel Title\\n${A},,Only one\\n`, filename: 'again.csv'
   })).json();
   assert.equal(second.data.channels.length, 1);
 });
@@ -206,6 +206,85 @@ test('a POST without the JSON content type is refused, so another site cannot re
   assert.equal(state.data.channels.length, 2);
 });
 
+// A request must arrive under a name the server was told to answer to. Another site can point a
+// hostname it controls at this machine; without the check, the library is that site's to read.
+function request(base, route, { method = 'GET', headers = {} } = {}) {
+  const url = new URL(base + route);
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: url.hostname,
+      port: url.port,
+      path: url.pathname + url.search,
+      method,
+      headers
+    }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({
+        status: res.statusCode,
+        body: Buffer.concat(chunks).toString('utf8')
+      }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('a request under a name the server was not given is refused', async t => {
+  const { base } = await start(t);
+  const port = new URL(base).port;
+
+  assert.equal((await request(base, '/api/state')).status, 200);
+  assert.equal((await request(base, '/api/state', { headers: { host: 'localhost:' + port } })).status, 200);
+
+  const borrowed = await request(base, '/api/state', { headers: { host: 'reader.example:' + port } });
+  assert.equal(borrowed.status, 403);
+  assert.match(JSON.parse(borrowed.body).error, /answers only to/);
+
+  // Nothing is served under a name it does not answer to, not even the page.
+  assert.equal((await request(base, '/app.css', { headers: { host: 'reader.example:' + port } })).status, 403);
+});
+
+test('a name the operator added is answered to', async t => {
+  const { base } = await start(t, { hosts: ['Reader.Local'] });
+  const port = new URL(base).port;
+  assert.equal((await request(base, '/api/state', { headers: { host: 'reader.local:' + port } })).status, 200);
+});
+
+test('a write from another site is refused, and changes nothing', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+
+  const elsewhere = await request(base, '/api/reset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: 'https://reader.example' }
+  });
+  assert.equal(elsewhere.status, 403);
+
+  // A borrowed hostname makes the page and this server the same origin on paper; the browser still
+  // says where the request came from.
+  const borrowed = await request(base, '/api/reset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' }
+  });
+  assert.equal(borrowed.status, 403);
+
+  const state = await (await fetch(base + '/api/state')).json();
+  assert.equal(state.data.channels.length, 2, 'the library is untouched');
+});
+
+test('a write from the app itself still lands', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+
+  const sameSite = await request(base, '/api/settings', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: base, 'sec-fetch-site': 'same-origin' }
+  });
+  assert.equal(sameSite.status, 200);
+  assert.equal(JSON.parse(sameSite.body).data.channels.length, 2);
+});
+
 test('a JSON body that is not an object is a 400, not a crash', async t => {
   const { base } = await start(t);
   for (const body of ['null', '[]', '"text"', '7']) {
@@ -317,7 +396,7 @@ test('a roster past the cap is refused, with the number', async t => {
   const rows = ['Channel Id,Channel Url,Channel Title'];
   for (let i = 0; i < 5001; i += 1) rows.push('UC' + String(i).padStart(22, '0') + ',,Channel ' + i);
 
-  const res = await post(base, '/api/roster', { text: rows.join('\n') });
+  const res = await post(base, '/api/roster', { text: rows.join('\\n') });
   assert.equal(res.status, 400);
   assert.match((await res.json()).error, /5001.*5000/);
 });
@@ -331,7 +410,6 @@ test('an enormous body is refused rather than buffered', async t => {
   });
   assert.equal(res.status, 413);
 });
-
 test('a video is saved, survives a check, and travels in a backup', async t => {
   const { base } = await start(t);
   await post(base, '/api/roster', { text: CSV });
@@ -459,4 +537,218 @@ test('a daily copy that cannot be moved is still offered, and says why', async t
   assert.match(state.meta.storeError, /could not be moved/);
   assert.match(state.meta.storeError, /permission denied/);
   assert.equal(fs.existsSync(older), true, 'the folder is left where it was');
+});
+
+// ---- the reader's follow-ups ----
+
+const day = n => new Date(Date.UTC(2026, 0, n)).toISOString();
+
+// A feed with exactly the dates asked for: fifteen of them is the edge of what YouTube sends.
+function feedWith(channelId, dates) {
+  const prefix = channelId === A ? 'a' : 'b';
+  const entries = dates.map((iso, i) =>
+    '<entry><yt:videoId>' + prefix + String(i).padStart(10, '0') + '</yt:videoId>' +
+    '<title>Video ' + i + '</title><published>' + iso + '</published></entry>').join('');
+  return '<?xml version="1.0"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">' +
+    '<title>' + (channelId === A ? 'Linus Tech Tips' : 'MKBHD') + '</title>' + entries + '</feed>';
+}
+
+const oneChannel = 'Channel Id,Channel Url,Channel Title\n' + A + ',,Linus Tech Tips\n';
+
+test('marking everything watched can be taken back, bookmarks and all', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const id = first.data.videos[0].id;
+  await post(base, '/api/position', { id, seconds: 150 });
+
+  const marked = await (await post(base, '/api/watched-all', { ids: first.data.videos.map(v => v.id) })).json();
+  assert.equal(marked.data.videos.every(v => v.watched), true);
+  assert.equal(marked.data.videos.find(v => v.id === id).resume, 0, 'a watched mark drops the bookmark');
+  assert.equal(marked.changed.length, 2, 'what it was before, for the undo');
+
+  const back = await (await post(base, '/api/watched-restore', { marks: marked.changed })).json();
+  assert.equal(back.data.videos.every(v => !v.watched), true);
+  assert.equal(back.data.videos.find(v => v.id === id).resume, 150, 'the bookmark came back too');
+});
+
+test('a watched mark carries the day it was made', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const id = first.data.videos[0].id;
+
+  const on = await (await post(base, '/api/watched', { id, watched: true })).json();
+  assert.match(on.data.videos.find(v => v.id === id).watchedAt, /^\d{4}-\d{2}-\d{2}T/);
+
+  const off = await (await post(base, '/api/watched', { id, watched: false })).json();
+  assert.equal(off.data.videos.find(v => v.id === id).watchedAt, '');
+});
+
+// A bookmark is written far more often than anything else; it must not cost a rewrite of the whole
+// library, and it must still travel with an exported copy.
+test('a playhead is kept apart from the library it belongs to', async t => {
+  const { base, dataDir } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const id = first.data.videos[0].id;
+
+  await post(base, '/api/position', { id, seconds: 120 });
+  assert.equal(fs.existsSync(path.join(dataDir, 'positions.json')), true, 'the playhead has its own file');
+  const stored = JSON.parse(fs.readFileSync(path.join(dataDir, 'youtubecurator.json'), 'utf8'));
+  assert.equal(stored.videos.find(v => v.id === id).resume, 0, 'the library is not rewritten for it');
+
+  const exported = JSON.parse(await (await fetch(base + '/api/export')).text());
+  assert.equal(exported.data.videos.find(v => v.id === id).resume, 120, 'and it travels in a backup');
+
+  await post(base, '/api/reset', {});
+  assert.equal(fs.existsSync(path.join(dataDir, 'positions.json')), false, 'a fresh library keeps none');
+});
+
+test('a channel that posted more than its feed carries is named, not silently short', async t => {
+  let feed = feedWith(A, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(day));
+  const { base } = await start(t, { fetchImpl: async () => ({ ok: true, text: async () => feed }) });
+  await post(base, '/api/roster', { text: oneChannel });
+
+  const first = await (await post(base, '/api/refresh')).json();
+  assert.equal(first.data.meta.missed.length, 0, 'nothing was skipped the first time');
+
+  // Fifteen newer videos: the ones between were never in any feed this app saw.
+  feed = feedWith(A, [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30].map(day));
+  const second = await (await post(base, '/api/refresh')).json();
+  assert.equal(second.report.missed, 1);
+  assert.equal(second.data.meta.missed[0].ch, A);
+
+  // A feed that overlaps what is stored proves nothing was skipped, and clears the note.
+  feed = feedWith(A, [25, 26, 27, 28, 29, 30].map(day));
+  const third = await (await post(base, '/api/refresh')).json();
+  assert.equal(third.data.meta.missed.length, 0);
+});
+
+test('a feed that fails once is asked again before it is reported', async t => {
+  let calls = 0;
+  const { base } = await start(t, {
+    fetchImpl: async url => {
+      calls += 1;
+      if (calls === 1) return { ok: false, status: 503, text: async () => '' };
+      const id = /channel_id=([A-Za-z0-9_-]+)/.exec(url)[1];
+      return { ok: true, text: async () => feedFor(id) };
+    }
+  });
+  await post(base, '/api/roster', { text: oneChannel });
+  const body = await (await post(base, '/api/refresh')).json();
+  assert.equal(body.report.errors.length, 0, 'a single server error is not a failed channel');
+  assert.equal(body.data.videos.length, 1);
+  assert.equal(calls, 2, 'it was asked twice');
+});
+
+test('a second try asks only the channels that failed', async t => {
+  const asked = [];
+  const { base } = await start(t, {
+    fetchImpl: async url => {
+      const id = /channel_id=([A-Za-z0-9_-]+)/.exec(url)[1];
+      asked.push(id);
+      // A refusal by name is not retried, so this stays a failure on the first check.
+      if (id === B) return { ok: false, status: 404, text: async () => '' };
+      return { ok: true, text: async () => feedFor(id) };
+    }
+  });
+  await post(base, '/api/roster', { text: CSV });
+  await post(base, '/api/refresh');
+  const failed = (await (await fetch(base + '/api/state')).json()).data.meta.feedErrors;
+  assert.deepEqual(failed.map(f => f.ch), [B]);
+
+  asked.length = 0;
+  const again = await (await post(base, '/api/refresh', { only: [B] })).json();
+  assert.deepEqual(asked, [B], 'only the failed channel was asked');
+  assert.equal(again.data.meta.feedErrors.length, 1, 'and it is still reported');
+  assert.equal(again.data.videos.length, 1, 'the videos already known are untouched');
+});
+
+test('a snoozed channel is left out of checks until its day passes', async t => {
+  const asked = [];
+  const { base } = await start(t, {
+    fetchImpl: async url => {
+      const id = /channel_id=([A-Za-z0-9_-]+)/.exec(url)[1];
+      asked.push(id);
+      return { ok: true, text: async () => feedFor(id) };
+    }
+  });
+  await post(base, '/api/roster', { text: CSV });
+  await post(base, '/api/channels/snooze', { id: A, days: 7 });
+
+  asked.length = 0;
+  await post(base, '/api/refresh');
+  assert.deepEqual(asked, [B], 'the sleeping channel is not asked');
+  assert.equal((await (await fetch(base + '/api/state')).json()).data.channels.length, 2, 'and it stays on the roster');
+
+  await post(base, '/api/channels/snooze', { id: A, days: 0 });
+  asked.length = 0;
+  await post(base, '/api/refresh');
+  assert.deepEqual(asked.sort(), [A, B].sort(), 'waking it puts it back in the check');
+});
+
+test('a channel can be added by its own address', async t => {
+  const { base } = await start(t);
+  const byLink = await (await post(base, '/api/channels/add', {
+    text: 'https://www.youtube.com/channel/' + A
+  })).json();
+  assert.equal(byLink.report.added, 1);
+  assert.equal(byLink.data.channels[0].id, A);
+
+  const again = await (await post(base, '/api/channels/add', { text: A })).json();
+  assert.equal(again.report.added, 0, 'the same channel is not added twice');
+
+  assert.equal((await post(base, '/api/channels/add', { text: 'not a channel' })).status, 400);
+  assert.equal((await post(base, '/api/channels/add', {})).status, 400);
+});
+
+// A handle does not carry the id; the channel's own page does, and it is read once.
+test('an @handle is looked up, and the page names the channel', async t => {
+  const { base } = await start(t, {
+    fetchImpl: async url => {
+      if (url.includes('/@')) {
+        return { ok: true, text: async () => '<script>{"channelId":"' + B + '"}</script>' };
+      }
+      const id = /channel_id=([A-Za-z0-9_-]+)/.exec(url)[1];
+      return { ok: true, text: async () => feedFor(id) };
+    }
+  });
+  const added = await (await post(base, '/api/channels/add', { text: 'https://www.youtube.com/@mkbhd' })).json();
+  assert.equal(added.report.added, 1);
+  assert.equal(added.data.channels[0].id, B);
+  assert.equal(added.data.channels[0].handle, '@mkbhd');
+});
+
+test('a channel that left the roster keeps its videos', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  await post(base, '/api/refresh');
+
+  const after = await (await post(base, '/api/channels/remove', { id: A })).json();
+  assert.equal(after.data.channels.length, 1);
+  assert.equal(after.data.videos.length, 2, 'the videos stay, to be labelled as removed');
+  assert.equal((await post(base, '/api/channels/remove', { id: 'UCnotarealchannelid00000' })).status, 404);
+});
+
+test('the local source asks for the height the reader chose', async t => {
+  let asked = null;
+  const { base } = await start(t, {
+    hasYtdlp: async () => true,
+    stream: async (id, options) => { asked = options; return { url: 'https://example.test/x.mp4' }; }
+  });
+  await post(base, '/api/settings', { localQuality: 720 });
+  await fetch(base + '/api/stream?id=aaaaaaaaaaa');
+  assert.equal(asked.quality, 720);
+
+  const junk = await (await post(base, '/api/settings', { localQuality: 9999 })).json();
+  assert.equal(junk.data.settings.localQuality, 1080, 'a height that is not offered falls back');
+});
+
+test('the install manifest is served as one', async t => {
+  const { base } = await start(t);
+  const res = await fetch(base + '/manifest.webmanifest');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/manifest+json; charset=utf-8');
+  assert.equal((await res.json()).display, 'standalone');
 });
