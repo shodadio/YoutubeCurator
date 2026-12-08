@@ -34,10 +34,15 @@ replaces the roster; videos already stored are kept.
 - **Piped** — a public instance resolves the stream, so no ad-bearing player. Public instances
   are frequently refused by YouTube; YoutubeCurator tries a list of them and tells you what each said.
 - **Local** — `yt-dlp` resolves the stream on this machine and the browser plays it directly.
-  Put `yt-dlp` on your PATH; without it the app says so instead of failing silently.
+  Put `yt-dlp` on your PATH; without it the app says so instead of failing silently. Settings caps
+  the height it asks for at 1080p unless you ask for the best there is.
 
 SponsorBlock segments are looked up by video id and skipped in the player, including on the
 YouTube source.
+
+A playhead is written when you pause, finish or close the player, into `data/positions.json` beside
+the library rather than inside it: a bookmark costs one small write, not a rewrite of every video
+stored. An exported copy still carries the playheads.
 
 ## Backup
 
