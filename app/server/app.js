@@ -125,12 +125,19 @@ export function createApp({
   }
 
   // One check at a time: a second click, or a hostile client, joins the check already in flight
-  // instead of asking every channel on the roster all over again.
+  // instead of asking every channel on the roster all over again. A page watching the check adds
+  // a sink here and is told each time a channel answers.
   let checking = null;
+  const progressSinks = new Set();
   function refreshOnce(channels) {
     if (!checking) {
       checking = Promise.resolve()
-        .then(() => fetchAll(channels, { fetchImpl }))
+        .then(() => fetchAll(channels, {
+          fetchImpl,
+          onProgress: (done, total) => {
+            for (const sink of progressSinks) sink(done, total);
+          }
+        }))
         .then(result => {
           // Re-read the store: a watched mark or a roster edit may have landed while the feeds
           // were out, and saving the pre-fetch copy would quietly undo it.
@@ -153,6 +160,33 @@ export function createApp({
         .finally(() => { checking = null; });
     }
     return checking;
+  }
+
+  // A page that asks for lines watches the check: one line as each channel answers, then the same
+  // answer the plain request gives. It is still one request, sent once — the page only reads it
+  // as it arrives instead of waiting for the end.
+  async function streamRefresh(res, channels) {
+    const send = value => {
+      if (res.writableEnded || res.destroyed) return;
+      res.write(JSON.stringify(value) + '\n');
+    };
+    res.writeHead(200, {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff'
+    });
+    const sink = (done, total) => send({ progress: { done, total } });
+    progressSinks.add(sink);
+    try {
+      const result = await refreshOnce(channels);
+      send({ data: result.data, report: result.report });
+    } catch (error) {
+      console.error(error);
+      send({ error: 'Something went wrong on the server.' });
+    } finally {
+      progressSinks.delete(sink);
+      if (!res.writableEnded) res.end();
+    }
   }
 
   // yt-dlp is a heavy process: asking twice for the same video shares one run, and a client that
@@ -212,10 +246,16 @@ export function createApp({
       }
 
       // ---- checking the roster, on demand only ----
+      // The same run answers either way: one JSON answer, or lines a page can watch if it asks
+      // for them. It is still one request, sent once.
       if (route === '/api/refresh' && req.method === 'POST') {
         const { data } = current();
         if (!data.channels.length) {
           json(res, 200, { data, report: { checked: 0, added: 0, errors: [], lastChecked: data.meta.lastChecked } });
+          return;
+        }
+        if (String(req.headers.accept || '').includes('application/x-ndjson')) {
+          await streamRefresh(res, data.channels);
           return;
         }
         json(res, 200, await refreshOnce(data.channels));

@@ -14,6 +14,7 @@ const state = {
   data: null,
   meta: {},
   checking: false,
+  progress: { done: 0, total: 0 },
   notice: '',
   error: '',
   pendingRestore: null,
@@ -36,6 +37,41 @@ async function api(path, { method = 'GET', body } = {}) {
   try { payload = await res.json(); } catch { /* an empty body is fine */ }
   if (!res.ok) throw new Error(payload.error || 'The server answered ' + res.status + '.');
   return payload;
+}
+
+// The startup check is the one request worth watching, so it answers in lines: one as each feed
+// comes back, then the finished library. No polling — the page only reads what the server is
+// already sending, and the same request still works in one piece for anything that asks plainly.
+async function apiStream(path, onProgress) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+    body: '{}'
+  });
+  if (!res.ok) throw new Error('The server answered ' + res.status + '.');
+  if (!res.body) throw new Error('This browser cannot read the answer while it arrives.');
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let answer = null;
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.value) buffer += decoder.decode(chunk.value, { stream: true });
+    let cut = buffer.indexOf('\n');
+    while (cut >= 0) {
+      const line = buffer.slice(0, cut).trim();
+      buffer = buffer.slice(cut + 1);
+      cut = buffer.indexOf('\n');
+      if (!line) continue;
+      const message = JSON.parse(line);
+      if (message.progress) onProgress(message.progress);
+      else if (message.error) throw new Error(message.error);
+      else answer = message;
+    }
+    if (chunk.done) break;
+  }
+  if (!answer) throw new Error('The check ended without an answer.');
+  return answer;
 }
 
 // ---------- small helpers ----------
@@ -233,9 +269,17 @@ function screenNew() {
     '<span class="tally">' + unread.length + ' waiting</span></div>';
 
   if (state.checking) {
+    const total = channels.length;
+    const done = Math.min(state.progress.done || 0, total);
+    const percent = total ? Math.round((done / total) * 100) : 0;
     return head + '<div class="empty"><h3>Checking</h3>' +
-      '<p>Asking ' + channels.length + ' channel' + (channels.length === 1 ? '' : 's') + ' for anything new. ' +
-      'One request each, right now.</p></div>';
+      '<p>Asking ' + total + ' channel' + (total === 1 ? '' : 's') + ' for anything new. ' +
+      'One request each, right now.</p>' +
+      '<div class="loadbar" id="progress" role="progressbar" aria-valuemin="0" ' +
+        'aria-valuemax="' + total + '" aria-valuenow="' + done + '" aria-label="Feeds answered">' +
+        '<span class="loadbar-fill" style="width:' + percent + '%"></span>' +
+      '</div>' +
+      '<p class="loadbar-note" id="progress-label">' + progressLine(done, total) + '</p></div>';
   }
 
   const failed = failures();
@@ -659,6 +703,24 @@ function render() {
   if (!layerOpen()) unmarkBack();
 }
 
+function progressLine(done, total) {
+  return done + ' of ' + total + (total === 1 ? ' channel answered' : ' channels answered');
+}
+
+// The bar is moved where it stands rather than by rebuilding the screen: a render per channel
+// would take the note away and put it back under the reader every few milliseconds.
+function paintProgress() {
+  const bar = $('#progress');
+  if (!bar) return;
+  const total = state.progress.total;
+  const done = Math.min(state.progress.done, total);
+  const fill = bar.querySelector('.loadbar-fill');
+  if (fill) fill.style.width = (total ? Math.round((done / total) * 100) : 0) + '%';
+  bar.setAttribute('aria-valuenow', String(done));
+  const label = $('#progress-label');
+  if (label) label.textContent = progressLine(done, total);
+}
+
 function mountSlot() {
   if (state.player) { state.player.destroy(); state.player = null; }
   const slot = $('.slot');
@@ -784,10 +846,14 @@ async function saveSettings(patch) {
 async function check() {
   if (state.checking || !state.data.channels.length) return;
   state.checking = true;
+  state.progress = { done: 0, total: state.data.channels.length };
   state.error = '';
   render();
   try {
-    const res = await api('/api/refresh', { method: 'POST' });
+    const res = await apiStream('/api/refresh', progress => {
+      state.progress = progress;
+      paintProgress();
+    });
     state.data = res.data;
     const failed = res.report.errors.length;
     if (res.report.added) toast(res.report.added + ' new video' + (res.report.added === 1 ? '' : 's'));

@@ -415,6 +415,31 @@ test('the day\u2019s copy is offered in settings and can be put back', async t =
   assert.match(back.restoredFrom, /^youtubecurator-\d{4}-\d{2}-\d{2}\.json$/);
 });
 
+// The page watching the startup check reads it as lines: one per channel answered, then the same
+// library the plain request returns. Still one request, sent once.
+test('a check can be watched channel by channel', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+
+  const res = await fetch(base + '/api/refresh', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+    body: '{}'
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type').split(';')[0], 'application/x-ndjson');
+
+  const lines = (await res.text()).trim().split('\n').map(line => JSON.parse(line));
+  const progress = lines.filter(line => line.progress).map(line => line.progress);
+  assert.deepEqual(progress.map(p => p.done), [1, 2], 'one line as each channel answers');
+  assert.deepEqual(progress[progress.length - 1], { done: 2, total: 2 });
+
+  const last = lines[lines.length - 1];
+  assert.equal(last.report.checked, 2);
+  assert.equal(last.report.added, 2);
+  assert.equal(last.data.videos.length, 2, 'the finished library comes with the last line');
+});
+
 // A folder left under the old name must not read as "no copy": the copy is offered, and Settings
 // says why the folder stayed where it was.
 test('a daily copy that cannot be moved is still offered, and says why', async t => {

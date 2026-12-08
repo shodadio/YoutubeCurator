@@ -58,9 +58,10 @@ export async function fetchFeed(channelId, { fetchImpl = fetch, timeout = 8000 }
 // Six at a time: enough that a hundred channels finish quickly, few enough that it looks like
 // one person reading rather than a crawler.
 export async function fetchAll(channels, options = {}) {
-  const { fetchImpl = fetch, timeout = 8000, concurrency = 6 } = options;
+  const { fetchImpl = fetch, timeout = 8000, concurrency = 6, onProgress } = options;
   const results = [];
   const errors = [];
+  let answered = 0;
   for (let i = 0; i < channels.length; i += concurrency) {
     const batch = channels.slice(i, i + concurrency);
     const settled = await Promise.all(batch.map(ch =>
@@ -68,6 +69,9 @@ export async function fetchAll(channels, options = {}) {
     for (const { ch, result } of settled) {
       if (result.error) errors.push({ ch: ch.id, message: result.error });
       else results.push(...result.videos);
+      // One count per channel as it lands, so a page can show how far the check has got.
+      answered += 1;
+      if (onProgress) onProgress(answered, channels.length);
     }
   }
   return { videos: results, errors };
