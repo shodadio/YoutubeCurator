@@ -251,6 +251,15 @@ test('a name the operator added is answered to', async t => {
   assert.equal((await request(base, '/api/state', { headers: { host: 'reader.local:' + port } })).status, 200);
 });
 
+// A server behind an operator's own proxy (a platform's) is answered under a name the build
+// could not have written down, so a lone `*` names every host at once.
+test('the star names every host, and the borrowed-name check steps aside', async t => {
+  const { base } = await start(t, { hosts: ['*'] });
+  const port = new URL(base).port;
+  assert.equal((await request(base, '/api/state', { headers: { host: 'reader.example:' + port } })).status, 200);
+  assert.equal((await request(base, '/app.css', { headers: { host: 'reader.example:' + port } })).status, 200);
+});
+
 test('a write from another site is refused, and changes nothing', async t => {
   const { base } = await start(t);
   await post(base, '/api/roster', { text: CSV });

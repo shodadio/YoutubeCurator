@@ -19,7 +19,9 @@ has no runtime dependencies.
 It answers on this machine only (`127.0.0.1`), and refuses a request that arrives under any other
 name, so a page on another site cannot borrow the address and read your library. To serve it
 elsewhere on purpose, set `HOST` (for example `HOST=192.168.1.20`) and list the names it may
-answer to in `ALLOWED_HOSTS`, comma-separated and without the port.
+answer to in `ALLOWED_HOSTS`, comma-separated and without the port; a lone `*` names every host,
+for when it sits behind a proxy whose name the build cannot know — the Dockerfile does exactly
+that.
 
 On a phone the page carries an install manifest, so it can be added to the home screen and opens
 without browser chrome. It still needs the server on this machine.

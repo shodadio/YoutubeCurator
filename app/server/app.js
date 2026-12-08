@@ -165,8 +165,12 @@ export function createApp({
   if (!dataDir) throw new Error('createApp needs a dataDir');
 
   // Anything beyond loopback has to be said out loud: a name is what stops another site from
-  // borrowing this machine's address and reading the library.
-  const answeringTo = new Set(LOCAL_NAMES.concat(hosts.map(name => String(name).toLowerCase())));
+  // borrowing this machine's address and reading the library. A lone `*` names every host at
+  // once: the server is behind a proxy the operator controls (a platform's), which answers under
+  // a name no build could have written down.
+  const names = hosts.map(name => String(name).toLowerCase());
+  const answerAny = names.includes('*');
+  const answeringTo = new Set(LOCAL_NAMES.concat(answerAny ? [] : names));
 
   let ytdlp = null;
   const ytdlpOnce = () => {
@@ -335,7 +339,7 @@ export function createApp({
 
     try {
       // Before anything is read or served: does this request arrive under a name we answer to?
-      if (!answeringTo.has(hostNameOf(req.headers.host))) {
+      if (!answerAny && !answeringTo.has(hostNameOf(req.headers.host))) {
         json(res, 403, {
           error: 'This server answers only to the names it was started with. Open it by one of those.'
         });
