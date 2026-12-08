@@ -8,9 +8,9 @@ import { createApp } from '../server/app.js';
 
 const A = 'UCXuqSBlHAE6Xw-yeJA0Tunw';
 const B = 'UCBJycsmduvYEL83R_U4JriQ';
-const CSV = 'Channel Id,Channel Url,Channel Title\\n' +
-  `${A},http://www.youtube.com/channel/${A},Linus Tech Tips\\n` +
-  `${B},http://www.youtube.com/channel/${B},MKBHD\\n`;
+const CSV = 'Channel Id,Channel Url,Channel Title\n' +
+  `${A},http://www.youtube.com/channel/${A},Linus Tech Tips\n` +
+  `${B},http://www.youtube.com/channel/${B},MKBHD\n`;
 
 function feedFor(channelId) {
   const videoId = channelId === A ? 'aaaaaaaaaaa' : 'bbbbbbbbbbb';
@@ -61,7 +61,7 @@ test('a roster is imported and replaces the previous one', async t => {
   assert.equal(first.report.format, 'csv');
 
   const second = await (await post(base, '/api/roster', {
-    text: `Channel Id,Channel Url,Channel Title\\n${A},,Only one\\n`, filename: 'again.csv'
+    text: `Channel Id,Channel Url,Channel Title\n${A},,Only one\n`, filename: 'again.csv'
   })).json();
   assert.equal(second.data.channels.length, 1);
 });
@@ -396,7 +396,7 @@ test('a roster past the cap is refused, with the number', async t => {
   const rows = ['Channel Id,Channel Url,Channel Title'];
   for (let i = 0; i < 5001; i += 1) rows.push('UC' + String(i).padStart(22, '0') + ',,Channel ' + i);
 
-  const res = await post(base, '/api/roster', { text: rows.join('\\n') });
+  const res = await post(base, '/api/roster', { text: rows.join('\n') });
   assert.equal(res.status, 400);
   assert.match((await res.json()).error, /5001.*5000/);
 });
@@ -410,6 +410,7 @@ test('an enormous body is refused rather than buffered', async t => {
   });
   assert.equal(res.status, 413);
 });
+
 test('a video is saved, survives a check, and travels in a backup', async t => {
   const { base } = await start(t);
   await post(base, '/api/roster', { text: CSV });
