@@ -20,10 +20,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const DAY = 86400000;
 const WEEK = 7 * DAY;
+// A busy roster can post hundreds of videos in a week. The digest lists the newest of them and says
+// how many it left out, so it stays something a person reads rather than a wall of titles.
+const VIDEO_CAP = 40;
 const force = process.argv.includes('--force');
 
-// The app moves its library off the old name on first read, so either file may be the roster.
-const ROSTERS = ['app/data/youtubecurator.json', 'app/data/quiet.json'];
+// The list the job follows, in the order it is looked for. The app's library is local to one machine
+// and is not committed, so the job keeps its own list in the repo; the library is only a fallback
+// for running it by hand where the app is set up.
+const ROSTERS = ['digest-channels.json', 'app/data/youtubecurator.json', 'app/data/quiet.json'];
 
 function readRoster() {
   for (const rel of ROSTERS) {
@@ -90,21 +95,27 @@ function entries(xml, channel) {
 async function weekVideos(channels, since) {
   const videos = [];
   const failures = [];
-  for (const channel of channels) {
-    try {
-      const res = await fetch(FEED_URL(channel.id), {
-        headers: { 'user-agent': 'YoutubeCurator weekly digest' }
-      });
-      if (!res.ok) {
-        failures.push({ channel: channel.name, why: 'the feed answered HTTP ' + res.status });
-        continue;
+  // Six at a time: enough that the whole roster is read in a couple of minutes, few enough that it
+  // still looks like one person reading.
+  const concurrency = 6;
+  for (let i = 0; i < channels.length; i += concurrency) {
+    const batch = channels.slice(i, i + concurrency);
+    const settled = await Promise.all(batch.map(async channel => {
+      try {
+        const res = await fetch(FEED_URL(channel.id), {
+          headers: { 'user-agent': 'YoutubeCurator weekly digest' }
+        });
+        if (!res.ok) {
+          failures.push({ channel: channel.name || channel.id, why: 'the feed answered HTTP ' + res.status });
+          return [];
+        }
+        return entries(await res.text(), channel).filter(v => v.published && v.published >= since);
+      } catch (error) {
+        failures.push({ channel: channel.name || channel.id, why: error.message });
+        return [];
       }
-      for (const video of entries(await res.text(), channel)) {
-        if (video.published && video.published >= since) videos.push(video);
-      }
-    } catch (error) {
-      failures.push({ channel: channel.name, why: error.message });
-    }
+    }));
+    for (const found of settled) videos.push(...found);
   }
   videos.sort((a, b) => (b.published || 0) - (a.published || 0));
   return { videos, failures };
@@ -327,13 +338,15 @@ async function picks(mentionedNames, since) {
   eligible.sort((a, b) => b.stargazers_count - a.stargazers_count);
 
   const chosen = [];
+  const unreadable = [];
   for (const item of eligible.slice(0, 12)) {
     if (chosen.length >= 5) break;
     let readme = '';
     try {
       readme = (await gh(API + '/repos/' + item.full_name + '/readme', 'application/vnd.github.raw')) || '';
-    } catch {
+    } catch (error) {
       readme = '';
+      unreadable.push(error.message);
     }
     if (readme.trim().length < DOCS_FLOOR) continue;
     const page = (readme + '\n' + (item.description || '')).slice(0, 12000);
@@ -348,6 +361,8 @@ async function picks(mentionedNames, since) {
     if (!hits.length) continue;
     chosen.push({ item, hits });
   }
+  // A week where nothing was readable is not the same as a week where nothing was good enough.
+  if (!chosen.length && unreadable.length) throw new Error(unreadable[0]);
   return chosen;
 }
 
@@ -418,11 +433,17 @@ function render({ roster, since, now, videos, failures, repos, repoLines, picks:
   if (videos.length) {
     lines.push('**This week on YouTube**');
     lines.push('');
-    for (const video of videos) {
+    const shown = videos.slice(0, VIDEO_CAP);
+    for (const video of shown) {
       const when = video.published ? longDate(video.published) : 'undated';
       const about = snippet(describe(video.description));
       lines.push('- [' + video.title + '](https://www.youtube.com/watch?v=' + video.id + ') — ' +
         video.channel + ', ' + when + '. ' + (about || 'No description beyond a sponsor link.'));
+    }
+    if (videos.length > shown.length) {
+      lines.push('');
+      lines.push('The newest ' + shown.length + ' are above; ' + (videos.length - shown.length) +
+        ' more came out this week and are on YouTube, left out so this stays readable.');
     }
     lines.push('');
   }
@@ -442,7 +463,10 @@ function render({ roster, since, now, videos, failures, repos, repoLines, picks:
   lines.push("## Sho's picks");
   lines.push('');
   if (!chosen.length) {
-    lines.push('Nothing cleared the bar this week: no repo outside the videos was both maintained, licensed, and set up for someone who does not write code. Padding this list would be worse than an empty week.');
+    // A search that never ran is not a week with nothing worth having, and must not read like one.
+    lines.push(picksNote
+      ? 'The picks could not be gathered this week: ' + picksNote.replace(/^The picks half could not finish: /, '')
+      : 'Nothing cleared the bar this week: no repo outside the videos was both maintained, licensed, and set up for someone who does not write code. Padding this list would be worse than an empty week.');
   } else {
     for (const pick of chosen) {
       lines.push(pickParagraph(pick));
@@ -452,10 +476,10 @@ function render({ roster, since, now, videos, failures, repos, repoLines, picks:
       lines.push('Only ' + chosen.length + ' cleared the bar this week. The rest of what GitHub surfaced was either stale, unlicensed, or needed a terminal to be useful.');
       lines.push('');
     }
-  }
-  if (picksNote) {
-    lines.push(picksNote);
-    lines.push('');
+    if (picksNote) {
+      lines.push(picksNote);
+      lines.push('');
+    }
   }
   lines.push('---');
   lines.push('');
@@ -477,14 +501,22 @@ async function main() {
   const repos = mentioned(videos);
 
   const repoLines = [];
-  let repoNote = '';
-  try {
-    for (const repo of repos) {
+  const repoNoteParts = [];
+  let repoRead = 0;
+  for (const repo of repos) {
+    try {
       const f = await readRepo(repo.name, new Date(now.getTime() - 90 * DAY).toISOString());
       repoLines.push(repoParagraph(f));
+      repoRead += 1;
+    } catch (error) {
+      // GitHub's limit can land mid-list. Stop here and say how far it got rather than losing the
+      // URLs the videos named.
+      repoNoteParts.push('Only ' + repoRead + ' of ' + repos.length + ' repos could be read: ' + error.message);
+      break;
     }
-  } catch (error) {
-    repoNote = 'Some repos could not be read: ' + error.message;
+  }
+  if (repoNoteParts.length) {
+    repoLines.push('_Some repos could not be read this week: ' + repoNoteParts.join(' ') + '_');
   }
 
   let chosen = [];
