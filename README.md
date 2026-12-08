@@ -16,16 +16,29 @@ npm start            # or: node server/index.js
 Then open <http://localhost:4173>. Node 20 or newer; there is nothing to install — the project
 has no runtime dependencies.
 
+It answers on this machine only (`127.0.0.1`), and refuses a request that arrives under any other
+name, so a page on another site cannot borrow the address and read your library. To serve it
+elsewhere on purpose, set `HOST` (for example `HOST=192.168.1.20`) and list the names it may
+answer to in `ALLOWED_HOSTS`, comma-separated and without the port.
+
+On a phone the page carries an install manifest, so it can be added to the home screen and opens
+without browser chrome. It still needs the server on this machine.
+
 The library is written to `app/data/youtubecurator.json`. Delete that file, or use Settings →
 Danger, to start again.
 
 ## The four screens
 
 - **New** — only the newest video from each channel, so a quiet subscription list stays quiet.
+  Anything you started and did not finish waits at the top of this screen, so picking it up again
+  does not mean scrolling All. *Mark all watched* is the one press that can empty a screen, so it
+  offers **Undo** while its note is up.
 - **All** — everything known, in chronological order, one row per video: a small picture, the
   channel, the title and how old it is. Tapping a row plays it in that row's place, and a bar
-  above the tabs brings you back to whatever is playing. Search filters titles and channels; one
-  *All channels* button opens a searchable list of the roster.
+  above the tabs brings you back to whatever is playing. Search filters titles and channels; two
+  switches narrow it to *Unwatched only* or put *Oldest first*; one *All channels* button opens a
+  searchable list of the roster. The list arrives a screenful at a time, so a library of a few
+  thousand videos is not drawn in one go.
 - **Saved** — the videos you kept, newest first, with the same search box as All. Every card
   and the player carry a Save button; saving does not move a video, and marking one watched does
   not remove it from here.
@@ -37,6 +50,11 @@ Danger, to start again.
 
 Videos are checked when you open the app (if *Refresh when I open the app* is on) or when you
 ask it to check. There is no polling and no scheduled job.
+
+A channel that fails is asked once more before it is reported, and Settings → Checking lists the
+failures with one button to try those channels again. A channel whose feed comes back full, with
+its oldest entry newer than anything already stored, posted more than fifteen videos since the
+last check: Settings names it rather than letting the library look complete.
 
 ## Where the videos come from
 
@@ -51,6 +69,14 @@ Settings → Checking → Import takes `subscriptions.csv` from Google Takeout
 (YouTube and YouTube Music → subscriptions → `subscriptions.csv`) or an OPML export. Importing
 replaces the roster and keeps the videos already stored.
 
+One channel can be added by its own address instead: paste a `youtube.com/channel/UC…` link, or
+one that names the `@handle`, and Settings → Roster adds it. A handle does not carry the channel
+id, so it is looked up once from YouTube's own page; the next check gives the channel its name.
+
+Snoozing a channel keeps it out of every check for a week without unsubscribing, and it stays on
+the roster. Removing one takes it off the roster and leaves its videos in All, labelled as coming
+from a removed channel.
+
 ## The three players
 
 - **YouTube** — the private embed. It plays ads.
@@ -58,13 +84,18 @@ replaces the roster and keeps the videos already stored.
   instances are frequently refused by YouTube; YoutubeCurator tries a list of them and reports what each
   one said, remembering dead hosts for the session.
 - **Local** — `yt-dlp` resolves the stream on this machine and the browser plays it directly.
-  Put `yt-dlp` on your PATH; without it the app says so instead of failing silently.
+  Put `yt-dlp` on your PATH; without it the app says so instead of failing silently. Settings caps
+  the height it asks for at 1080p by default, so a phone is not handed a file larger than its
+  screen; *Best* asks for whatever there is.
 
 SponsorBlock segments are looked up by video id and skipped in the player, including on the
 YouTube source, and the skip is shown in the player rather than happening invisibly.
 
-A video reopens where you stopped it. The playhead is kept with the library, written when you
-pause, finish or close the player, and the player offers *Start over* when it resumes.
+A video reopens where you stopped it. The playhead is written when you pause, finish or close the
+player, into `app/data/positions.json` beside the library rather than inside it — a bookmark is
+written far more often than anything else changes, and it should not rewrite every video you have
+stored. An exported copy still carries the playheads. The player offers *Start over* when it
+resumes.
 
 ## Your data
 
@@ -86,7 +117,11 @@ npm test
 
 The suite covers the roster parser, the Atom reader, the store and its merging rules, the daily
 copies, backup validation, and the HTTP routes including the refusal paths (wrong content type,
-malformed bodies and paths, oversized rosters and streams, concurrent checks).
+malformed bodies and paths, requests under another hostname, writes from another site, oversized
+rosters and streams, concurrent checks).
+
+The browser files are checked too: every script must parse, the player and the roll must load with
+no page to draw into, and the install manifest must name pictures that exist.
 
 The same suite runs in GitHub Actions (`.github/workflows/tests.yml`) on every pull request and
 on every push to `main`. Making that check required before a merge needs GitHub Pro: on the Free
@@ -106,7 +141,9 @@ prototype/       the original single-file prototype
 
 ## Limitations
 
-- One check reads the newest fifteen entries per channel; older videos are not backfilled.
+- One check reads the newest fifteen entries per channel; older videos are not backfilled. If a
+  channel posted more than that between two checks, the videos in between cannot be fetched, and
+  Settings says which channels that happened to.
 - Piped playback depends on public instances that YouTube may refuse at any time. The failure is
   reported per instance instead of being retried forever.
 - Local playback needs `yt-dlp` installed and able to reach YouTube from your machine.

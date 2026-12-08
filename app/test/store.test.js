@@ -159,6 +159,20 @@ test('a saved video outlives the channel cap and does not use up a slot', () => 
   assert.equal(merged.videos.filter(v => v.ch === A).length, 16, 'fifteen newest plus the save');
 });
 
+test('a saved video survives the library ceiling, not only its channel cap', () => {
+  const existing = Array.from({ length: 4 }, (_, i) =>
+    video('a' + String(i).padStart(10, '0'), A, new Date(Date.UTC(2026, 10, 1 + i)).toISOString()));
+  existing[0].saved = true;
+  const incoming = Array.from({ length: 4 }, (_, i) =>
+    video('b' + String(i).padStart(10, '0'), A, new Date(Date.UTC(2026, 11, 1 + i)).toISOString()));
+
+  // A ceiling small enough to reach in a test: the save is inside it, and the newest of the rest
+  // fill it up. Without the fix the save is dropped as the oldest row.
+  const merged = mergeVideos(existing, incoming, { perChannel: 15, total: 3 });
+  assert.equal(merged.videos.length, 3);
+  assert.equal(merged.videos.some(v => v.id === 'a0000000000'), true, 'the saved video is kept');
+});
+
 test('a playhead bookmark survives the store and a check, and new videos start at zero', () => {
   const cleaned = normalise({
     videos: [{ id: 'aaaaaaaaaaa', ch: A, title: 'Long one', published: '2026-12-05T18:00:00Z', resume: 317 }]

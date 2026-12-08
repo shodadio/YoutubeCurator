@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { snapshotDaily, snapshotDir, newestSnapshot, SNAPSHOT_KEEP } from '../server/snapshots.js';
+import { snapshotDaily, snapshotDir, newestSnapshot, dayStamp, SNAPSHOT_KEEP } from '../server/snapshots.js';
 import { saveStore, emptyState, storePath } from '../server/store.js';
 
 const copies = dir => {
@@ -27,6 +27,17 @@ test('the first save of a day keeps the library as the day found it', t => {
   assert.equal(kept.length, 1);
   assert.match(kept[0], /^youtubecurator-\d{4}-\d{2}-\d{2}\.json$/);
   assert.equal(fs.readFileSync(path.join(snapshotDir(dir), kept[0]), 'utf8'), '{"before":"today"}');
+});
+
+// The copy belongs to the reader's day. A UTC stamp would move the boundary into the afternoon for
+// anyone west of Greenwich, so the day is taken from the local calendar.
+test('the day on a copy is the reader\u2019s own', () => {
+  const when = new Date(2026, 4, 6, 23, 30, 0);
+  const expected = when.getFullYear() + '-' +
+    String(when.getMonth() + 1).padStart(2, '0') + '-' +
+    String(when.getDate()).padStart(2, '0');
+  assert.equal(dayStamp(when), expected);
+  assert.equal(dayStamp(new Date(2026, 4, 6, 0, 30, 0)), '2026-05-06', 'just after midnight is that day');
 });
 
 test('a second save on the same day does not overwrite the morning copy', t => {

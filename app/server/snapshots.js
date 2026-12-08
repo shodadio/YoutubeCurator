@@ -31,13 +31,21 @@ function adoptLegacyFolder(dir) {
   }
 }
 
+// The day a copy belongs to is the reader's day, not UTC's: west of Greenwich a UTC stamp would
+// make "the start of the day" land in the middle of the afternoon.
+export function dayStamp(now = new Date()) {
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return now.getFullYear() + '-' + month + '-' + day;
+}
+
 // One per day, and never twice: the second save of the day must not overwrite the state the
 // day started with. Returns the file it kept, or '' when there was nothing to copy.
 export function snapshotDaily(dir, file, now = new Date()) {
   if (!fs.existsSync(file)) return '';
   // A folder that stayed under its old name keeps the new copies too, so they stay together.
   const { folder } = adoptLegacyFolder(dir);
-  const target = path.join(folder, 'youtubecurator-' + now.toISOString().slice(0, 10) + '.json');
+  const target = path.join(folder, 'youtubecurator-' + dayStamp(now) + '.json');
   if (!fs.existsSync(target)) {
     fs.mkdirSync(folder, { recursive: true });
     try { fs.copyFileSync(file, target); } catch { return ''; }

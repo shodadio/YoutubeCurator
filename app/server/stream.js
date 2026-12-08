@@ -14,7 +14,16 @@ export function ytdlpAvailable(bin = 'yt-dlp') {
   });
 }
 
-export function resolveStream(id, { bin = 'yt-dlp', timeout = 20000 } = {}) {
+// What to ask yt-dlp for. A phone does not need a file larger than its own screen, so the height is
+// capped unless the reader asked for the best there is (0).
+function formatFor(quality) {
+  const height = Number(quality);
+  if (!Number.isFinite(height) || height <= 0) return 'best[ext=mp4]/best';
+  const cap = 'best[height<=' + Math.round(height) + ']';
+  return cap + '[ext=mp4]/' + cap + '/best[ext=mp4]/best';
+}
+
+export function resolveStream(id, { bin = 'yt-dlp', timeout = 20000, quality = 1080 } = {}) {
   if (!isVideoId(id)) {
     return Promise.resolve({ error: 'That is not a video id.', code: 'bad-id' });
   }
@@ -25,7 +34,7 @@ export function resolveStream(id, { bin = 'yt-dlp', timeout = 20000 } = {}) {
     try {
       child = spawn(bin, [
         '--extractor-args', 'youtube:player_client=web_embedded',
-        '-g', '-f', 'best[ext=mp4]/best',
+        '-g', '-f', formatFor(quality),
         'https://youtu.be/' + id
       ]);
     } catch {

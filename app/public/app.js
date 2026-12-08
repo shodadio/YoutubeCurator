@@ -22,7 +22,11 @@ const state = {
   pendingSnapshot: false,
   prevTab: 'new',
   player: null,
-  playNext: false
+  playNext: false,
+  // How much of All is on screen, and the two filters that sit above it.
+  showCount: 120,
+  unwatchedOnly: false,
+  oldestFirst: false
 };
 
 // ---------- talking to the server ----------
@@ -42,11 +46,11 @@ async function api(path, { method = 'GET', body } = {}) {
 // The startup check is the one request worth watching, so it answers in lines: one as each feed
 // comes back, then the finished library. No polling — the page only reads what the server is
 // already sending, and the same request still works in one piece for anything that asks plainly.
-async function apiStream(path, onProgress) {
+async function apiStream(path, onProgress, body) {
   const res = await fetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-    body: '{}'
+    body: JSON.stringify(body || {})
   });
   if (!res.ok) throw new Error('The server answered ' + res.status + '.');
   if (!res.body) throw new Error('This browser cannot read the answer while it arrives.');
@@ -160,7 +164,9 @@ const posterURL = id => 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/h
 
 function cardHTML(video) {
   const channel = chanOf(video.ch);
-  const name = channel ? channel.name : 'Unknown channel';
+  // A channel taken off the roster keeps its videos: they say where they came from rather than
+  // sitting there with no name at all.
+  const name = channel ? channel.name : 'Removed channel';
 
   if (state.open === video.id) {
     return '<article class="row is-open" data-card="' + esc(video.id) + '">' +
@@ -269,7 +275,9 @@ function screenNew() {
     '<span class="tally">' + unread.length + ' waiting</span></div>';
 
   if (state.checking) {
-    const total = channels.length;
+    // A second try at a few failed channels asks fewer than the whole roster, so the bar follows
+    // the check that is actually running.
+    const total = state.progress.total || channels.length;
     const done = Math.min(state.progress.done || 0, total);
     const percent = total ? Math.round((done / total) * 100) : 0;
     return head + '<div class="empty"><h3>Checking</h3>' +
@@ -283,13 +291,19 @@ function screenNew() {
   }
 
   const failed = failures();
-  const failureLine = failed.length
+  const missed = state.data.meta.missed || [];
+  const failureLine = (failed.length
     ? '<p class="datanote">' + failed.length + ' of ' + channels.length +
       ' channels could not be checked just now. They are listed in settings.</p>'
-    : '';
+    : '') + (missed.length
+    ? '<p class="datanote">' + missed.length + ' channel' + (missed.length === 1 ? '' : 's') +
+      ' posted more than one check can see, so something older is not here. Settings names ' +
+      (missed.length === 1 ? 'it' : 'them') + '.</p>'
+    : '');
+  const shelf = continueShelf();
 
   if (!unread.length) {
-    return head + '<div class="empty"><h3>Nothing new</h3>' +
+    return head + shelf + '<div class="empty"><h3>Nothing new</h3>' +
       '<p>You are caught up. ' + channels.length + ' channels were checked ' +
       (state.data.meta.lastChecked ? ago(state.data.meta.lastChecked) : 'on this visit') +
       ' and none of them posted anything you have not seen.</p>' +
@@ -301,7 +315,7 @@ function screenNew() {
   return head +
     '<p class="lede-sub">' + unread.length + ' of your ' + channels.length +
     ' channels have something you have not watched. One row each \u2014 the newest thing they made.</p>' +
-    failureLine +
+    failureLine + shelf +
     '<div class="list">' + unread.map(cardHTML).join('') + '</div>' +
     '<div class="list-end"><button class="tlink" data-markall="1">Mark all watched</button></div>';
 }
@@ -319,12 +333,31 @@ const searchNeedle = () => state.q.trim().toLowerCase();
 function visibleVideos() {
   const settings = state.data.settings;
   const needle = searchNeedle();
-  return state.data.videos.filter(video => {
+  const list = state.data.videos.filter(video => {
     if (video.id === state.open) return true;
     if (settings.hideWatched && video.watched) return false;
+    if (state.unwatchedOnly && video.watched) return false;
     if (state.ch && video.ch !== state.ch) return false;
     return !needle || matchesText(video, needle);
   });
+  return state.oldestFirst ? list.slice().reverse() : list;
+}
+
+// Videos you started and did not finish. The playhead is already kept, so finding one again should
+// not mean scrolling All until it turns up.
+function continueVideos(limit = 4) {
+  return state.data.videos
+    .filter(video => (video.resume || 0) > 0 && !video.watched && video.id !== state.open)
+    .sort((a, b) => Date.parse(b.published) - Date.parse(a.published))
+    .slice(0, limit);
+}
+
+function continueShelf() {
+  const list = continueVideos();
+  if (!list.length) return '';
+  return '<div class="shelf"><div class="shelf-head"><h2>Continue watching</h2>' +
+    '<span class="tally">' + list.length + ' started</span></div>' +
+    '<div class="shelf-list">' + list.map(cardHTML).join('') + '</div></div>';
 }
 
 // The cards on this screen, in order: what "next" is measured against.
@@ -347,6 +380,10 @@ function screenAll() {
     '<span class="tally">' + visible.length + ' of ' + state.data.videos.length + '</span></div>' +
     '<div class="tools"><input class="search" id="search" type="search" placeholder="Search titles and channels" ' +
     'value="' + esc(state.q) + '" aria-label="Search titles and channels" /></div>' +
+    '<div class="filters">' +
+      '<button class="chip" data-flag="unwatchedOnly" aria-pressed="' + state.unwatchedOnly + '">Unwatched only</button>' +
+      '<button class="chip" data-flag="oldestFirst" aria-pressed="' + state.oldestFirst + '">Oldest first</button>' +
+    '</div>' +
     '<div class="chanbar">' +
       '<button class="chanpick' + (active ? ' is-on' : '') + '" data-sheet="1" aria-haspopup="dialog" ' +
       'aria-expanded="' + (state.sheet ? 'true' : 'false') + '">' +
@@ -370,7 +407,15 @@ function screenAll() {
       '<button class="tlink" data-clear="1">Clear filters</button></div>' + sheet;
   }
 
-  return head + '<div class="list">' + dayList(visible) + '</div>' + sheet;
+  // A library of a few thousand videos is not drawn in one go: the first screenful arrives at once,
+  // and the rest on request.
+  const shown = visible.slice(0, state.showCount);
+  const more = visible.length > shown.length
+    ? '<div class="list-end"><button class="tlink" data-more="1">Show ' +
+      Math.min(120, visible.length - shown.length) + ' more of ' + visible.length +
+      '</button></div>'
+    : '';
+  return head + '<div class="list">' + dayList(shown) + '</div>' + more + sheet;
 }
 
 // ---------- Saved ----------
@@ -438,6 +483,20 @@ function channelSheet() {
       '<span class="sheetrow-c">' + (counts.get(c.id) || 0) + '</span>' +
     '</button>').join('');
 
+  // Videos from channels that left the roster keep a way to be filtered: without it they would be
+  // the only rows in All that no pick in this list can reach.
+  const known = new Set(channels.map(c => c.id));
+  const gone = new Map();
+  for (const video of state.data.videos) {
+    if (known.has(video.ch)) continue;
+    if (state.data.settings.hideWatched && video.watched) continue;
+    gone.set(video.ch, (gone.get(video.ch) || 0) + 1);
+  }
+  const orphanRows = Array.from(gone).map(([id, count]) =>
+    '<button class="sheetrow' + (state.ch === id ? ' is-on' : '') + '" data-ch="' + esc(id) + '">' +
+      '<span class="sheetrow-n">Removed channel \u00b7 ' + esc(id.slice(-6)) + '</span>' +
+      '<span class="sheetrow-c">' + count + '</span></button>').join('');
+
   // No grab bar and no aria-modal: the sheet does not drag and has no focus trap, so it claims neither.
   return '<div class="sheet-scrim" data-sheet-close="1"></div>' +
     '<div class="sheet" role="dialog" aria-label="Channels">' +
@@ -449,8 +508,8 @@ function channelSheet() {
       '<div class="sheetlist">' +
         '<button class="sheetrow' + (state.ch === null ? ' is-on' : '') + '" data-ch="">' +
           '<span class="sheetrow-n">All channels</span><span class="sheetrow-c">' + total + '</span></button>' +
-        rows +
-        (matching.length ? '' : '<p class="sheet-empty">No channel matches \u201c' + esc(q) + '\u201d.</p>') +
+        rows + orphanRows +
+        (matching.length || gone.size ? '' : '<p class="sheet-empty">No channel matches \u201c' + esc(q) + '\u201d.</p>') +
       '</div>' +
     '</div>';
 }
@@ -471,16 +530,51 @@ function failuresList() {
   return '<ul class="failures">' + failed.map(f => {
     const channel = chanOf(f.ch);
     return '<li>' + esc(channel ? channel.name : f.ch) + ' <span class="why">\u2014 ' + esc(f.message) + '</span></li>';
-  }).join('') + '</ul>';
+  }).join('') + '</ul>' +
+    '<div class="actions"><button class="btn" data-retry-failed="1">Check these again</button></div>';
+}
+
+// A channel whose feed was full and whose oldest entry was newer than anything stored posted more
+// than the feed can carry. Saying so is the honest thing: the missing videos cannot be fetched.
+function missedList() {
+  const missed = state.data.meta.missed || [];
+  if (!missed.length) return '';
+  return '<p class="datanote">These channels answered with a full feed whose oldest video was newer than ' +
+    'anything already here. They posted more than fifteen since the last check, and YoutubeCurator cannot ' +
+    'reach the rest:</p>' +
+    '<ul class="failures">' + missed.map(m => {
+      const channel = chanOf(m.ch);
+      const seen = channel ? channel.name : m.ch;
+      return '<li>' + esc(seen) + ' <span class="why">\u2014 since ' +
+        esc(new Date(m.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) +
+        '</span></li>';
+    }).join('') + '</ul>';
+}
+
+// One row per channel, with the two things worth doing to one: put it to sleep for a week, or take
+// it off the roster (its videos stay in All, labelled as coming from a removed channel).
+function channelRows() {
+  const now = Date.now();
+  return state.data.channels.map(channel => {
+    const asleep = Boolean(channel.snoozedUntil && Date.parse(channel.snoozedUntil) > now);
+    const when = asleep
+      ? new Date(channel.snoozedUntil).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+      : '';
+    return '<div class="chanrow"><span><span class="nm">' + esc(channel.name) + '</span>' +
+      '<span class="hd">' + esc(channel.handle || channel.id) + '</span>' +
+      (asleep ? '<span class="hd">\u00b7 asleep until ' + esc(when) + '</span>' : '') + '</span>' +
+      '<span class="chanacts">' +
+        '<button class="rm" data-snooze="' + esc(channel.id) + '" data-days="' + (asleep ? 0 : 7) + '">' +
+          (asleep ? 'Wake' : 'Snooze') + '</button>' +
+        '<button class="rm" data-remove="' + esc(channel.id) + '">Remove</button>' +
+      '</span></div>';
+  }).join('');
 }
 
 function screenSettings() {
   const s = state.data.settings;
   const channels = state.data.channels;
-  const rows = channels.map(c =>
-    '<div class="chanrow"><span><span class="nm">' + esc(c.name) + '</span>' +
-      '<span class="hd">' + esc(c.handle || c.id) + '</span></span>' +
-      '<button class="rm" data-remove="' + esc(c.id) + '">Remove</button></div>').join('');
+  const rows = channelRows();
 
   return '<div class="lede"><h1>Settings</h1></div>' +
     '<p class="lede-sub">The choices behind the app. Everything here is one switch or one file.</p>' +
@@ -503,6 +597,7 @@ function screenSettings() {
         ? 'Last checked ' + ago(state.data.meta.lastChecked) + '.'
         : 'Nothing has been checked yet.') + '</p>' +
       failuresList() +
+      missedList() +
     '</section>' +
 
     '<section class="section"><h2>Playback</h2>' +
@@ -522,6 +617,15 @@ function screenSettings() {
       (s.player === 'local' && !state.meta.ytdlp
         ? '<p class="datanote error">yt-dlp was not found on this machine, so the local source cannot resolve a stream. ' +
           'Install it, or use one of the other two sources.</p>'
+        : '') +
+      (s.player === 'local'
+        ? '<div class="chips" style="margin-top:6px">' +
+            [[0, 'Best'], [480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '1440p']]
+              .map(([value, label]) => '<button class="chip" data-quality="' + value + '" aria-pressed="' +
+                (s.localQuality === value) + '">' + label + '</button>').join('') +
+          '</div>' +
+          '<p class="datanote">The most the local source will fetch. A phone rarely needs more than ' +
+            '1080p, and a smaller file starts sooner.</p>'
         : '') +
       '<div class="setrow" style="margin-top:6px"><div><div class="label">Skip sponsor segments</div>' +
         '<div class="sub">SponsorBlock, looked up by video id. Skips the in-video sponsor read \u2014 not YouTube\u2019s ads.</div></div>' +
@@ -555,8 +659,12 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section"><h2>Roster</h2>' +
-      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in All.</p>' +
-      (channels.length ? rows : '<p class="hint">No channels yet. Import subscriptions.csv, or add one by hand later.</p>') +
+      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in All, labelled as ' +
+        'coming from a removed channel. Snoozing keeps it out of checks for a week.</p>' +
+      '<div class="tools"><input class="search" id="channel-add" type="text" ' +
+        'placeholder="Paste a channel link or @handle" aria-label="Add a channel by its address" /></div>' +
+      '<div class="actions"><button class="btn" data-add-channel="1">Add the channel</button></div>' +
+      (channels.length ? rows : '<p class="hint">No channels yet. Import subscriptions.csv, or add one above.</p>') +
     '</section>' +
 
     '<section class="section danger"><h2>Danger</h2>' +
@@ -778,12 +886,31 @@ function mountSlot() {
 }
 
 let toastTimer = null;
-function toast(message) {
+let toastAction = null;
+// A toast can offer to take back what it just announced. The one thing worth undoing is the mark
+// that hides a whole screen, so it waits longer than a plain note and leaves without a word.
+function toast(message, action) {
   const el = $('#toast');
-  el.textContent = message;
+  toastAction = action || null;
+  el.innerHTML = esc(message) + (action
+    ? ' <button class="toast-act" data-toast-act="1">' + esc(action.label) + '</button>'
+    : '');
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => {
+    el.classList.remove('show');
+    toastAction = null;
+  }, action ? 9000 : 2400);
+}
+
+async function undoWatched(marks) {
+  try {
+    const res = await api('/api/watched-restore', { method: 'POST', body: { marks } });
+    state.data = res.data;
+    render();
+    updateChrome();
+    toast('Marks put back');
+  } catch (error) { toast(error.message); }
 }
 
 // ---------- actions ----------
@@ -835,6 +962,20 @@ function saveResume(id, seconds) {
   }, 500);
 }
 
+// A channel by its address rather than by a file. The server resolves it; the next check gives it
+// the name its feed carries.
+async function addChannelFrom(text) {
+  try {
+    const res = await api('/api/channels/add', { method: 'POST', body: { text } });
+    state.data = res.data;
+    state.error = '';
+    render();
+    toast(res.report.added
+      ? 'Added ' + res.report.name
+      : res.report.name + ' is already on the roster');
+  } catch (error) { toast(error.message); }
+}
+
 async function saveSettings(patch) {
   try {
     const res = await api('/api/settings', { method: 'POST', body: patch });
@@ -843,17 +984,17 @@ async function saveSettings(patch) {
   } catch (error) { toast(error.message); }
 }
 
-async function check() {
+async function check(only) {
   if (state.checking || !state.data.channels.length) return;
   state.checking = true;
-  state.progress = { done: 0, total: state.data.channels.length };
+  state.progress = { done: 0, total: only ? only.length : state.data.channels.length };
   state.error = '';
   render();
   try {
     const res = await apiStream('/api/refresh', progress => {
       state.progress = progress;
       paintProgress();
-    });
+    }, only ? { only } : {});
     state.data = res.data;
     const failed = res.report.errors.length;
     if (res.report.added) toast(res.report.added + ' new video' + (res.report.added === 1 ? '' : 's'));
@@ -963,8 +1104,27 @@ document.addEventListener('click', event => {
   if (markall) {
     const ids = newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched)).map(v => v.id);
     api('/api/watched-all', { method: 'POST', body: { ids } })
-      .then(res => { state.data = res.data; state.open = null; render(); toast('Marked ' + ids.length + ' watched'); })
+      .then(res => {
+        state.data = res.data;
+        state.open = null;
+        render();
+        const marks = res.changed || [];
+        // One press can empty the screen when watched videos are hidden, so the press that did it
+        // is the one that offers to take it back.
+        toast('Marked ' + marks.length + ' watched', marks.length
+          ? { label: 'Undo', run: () => undoWatched(marks) }
+          : null);
+      })
       .catch(error => toast(error.message));
+    return;
+  }
+
+  const toastButton = event.target.closest('[data-toast-act]');
+  if (toastButton) {
+    const action = toastAction;
+    toastAction = null;
+    $('#toast').classList.remove('show');
+    if (action) action.run();
     return;
   }
 
@@ -977,7 +1137,54 @@ document.addEventListener('click', event => {
   const pick = event.target.closest('[data-ch]');
   if (pick) {
     state.ch = pick.dataset.ch || null;
+    state.showCount = 120;
     setSheet(false);
+    return;
+  }
+
+  const flag = event.target.closest('[data-flag]');
+  if (flag) {
+    const key = flag.dataset.flag;
+    if (key === 'unwatchedOnly' || key === 'oldestFirst') state[key] = !state[key];
+    state.showCount = 120;
+    render();
+    return;
+  }
+
+  const more = event.target.closest('[data-more]');
+  if (more) { state.showCount += 120; render(); return; }
+
+  const snooze = event.target.closest('[data-snooze]');
+  if (snooze) {
+    const days = Number(snooze.dataset.days) || 0;
+    api('/api/channels/snooze', { method: 'POST', body: { id: snooze.dataset.snooze, days } })
+      .then(res => {
+        state.data = res.data;
+        render();
+        toast(days ? 'Snoozed for ' + days + ' days \u00b7 every check skips it' : 'Awake again');
+      })
+      .catch(error => toast(error.message));
+    return;
+  }
+
+  const addChannel = event.target.closest('[data-add-channel]');
+  if (addChannel) {
+    const input = $('#channel-add');
+    const text = input ? input.value.trim() : '';
+    if (!text) { toast('Paste a channel link first'); return; }
+    addChannelFrom(text);
+    return;
+  }
+
+  const quality = event.target.closest('[data-quality]');
+  if (quality) { saveSettings({ localQuality: Number(quality.dataset.quality) }); return; }
+
+  const retryFailed = event.target.closest('[data-retry-failed]');
+  if (retryFailed) {
+    const ids = failures().map(f => f.ch);
+    if (!ids.length) { toast('Nothing to try again'); return; }
+    switchTab('new');
+    check(ids);
     return;
   }
 
@@ -985,7 +1192,13 @@ document.addEventListener('click', event => {
   if (clear) {
     state.q = '';
     // Saved carries no channel filter, so clearing its search must leave Everything's alone.
-    if (clear.dataset.clear !== 'search') state.ch = null;
+    if (clear.dataset.clear !== 'search') {
+      state.ch = null;
+      // The two switches are filters too: "Clear filters" has to clear them or it lies.
+      state.unwatchedOnly = false;
+      state.oldestFirst = false;
+      state.showCount = 120;
+    }
     render();
     return;
   }
@@ -1065,7 +1278,7 @@ document.addEventListener('click', event => {
 document.addEventListener('input', event => {
   const id = event.target.id;
   if (id !== 'search' && id !== 'sheet-search') return;
-  if (id === 'search') state.q = event.target.value;
+  if (id === 'search') { state.q = event.target.value; state.showCount = 120; }
   else state.sheetQ = event.target.value;
   // The view is rebuilt on every keystroke, so the caret is put back by hand.
   const position = event.target.selectionStart;
