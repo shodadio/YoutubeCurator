@@ -19,6 +19,7 @@ const state = {
   pendingRestore: null,
   pendingReset: false,
   pendingSnapshot: false,
+  prevTab: 'new',
   player: null,
   playNext: false
 };
@@ -63,25 +64,24 @@ function dayKey(iso) {
   return date && !Number.isNaN(date.getTime()) ? date.toDateString() : 'undated';
 }
 
+// Three headings instead of one per date: a fortnight of videos made twenty-two headings and
+// pushed rows off the screen. Each row still carries its own age, so no date is lost.
 function dayLabel(key) {
   if (key === 'undated') return 'Undated';
   const date = new Date(key);
-  const today = new Date();
-  const yesterday = new Date(Date.now() - 864e5);
-  if (date.toDateString() === today.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  if (date.toDateString() === new Date().toDateString()) return 'Today';
+  if (date.toDateString() === new Date(Date.now() - 864e5).toDateString()) return 'Yesterday';
+  return 'Earlier';
 }
 
-// A day heading whenever the date changes, so a long list reads as days rather than one run.
 function dayList(videos) {
-  let lastDay = null;
+  let lastLabel = null;
   let body = '';
   for (const video of videos) {
-    const key = dayKey(video.published);
-    if (key !== lastDay) {
-      body += '<div class="day"><span>' + dayLabel(key) + '</span></div>';
-      lastDay = key;
+    const label = dayLabel(dayKey(video.published));
+    if (label !== lastLabel) {
+      body += '<div class="day"><span>' + label + '</span></div>';
+      lastLabel = label;
     }
     body += cardHTML(video);
   }
@@ -163,6 +163,20 @@ function scrollToCard(id) {
   if (!card) return;
   const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   card.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+}
+
+// One way to change screens, whether it is a tab, an arrow key, or a link in an empty state: the
+// player closes, the search from the screen you left is dropped, and the new screen starts at the
+// top. A second tap on the screen you are on keeps it, and the video, as it is.
+function switchTab(name) {
+  if (name === state.tab) { setSheet(false); return; }
+  // Settings is a screen you visit, not one you live in: Escape puts you back where you were.
+  if (name === 'settings') state.prevTab = state.tab;
+  state.tab = name;
+  state.open = null;
+  state.q = '';
+  setSheet(false);
+  window.scrollTo(0, 0);
 }
 
 // ---------- New ----------
@@ -814,15 +828,7 @@ async function applyReset() {
 // ---------- events ----------
 document.addEventListener('click', event => {
   const tab = event.target.closest('[data-tab]');
-  if (tab) {
-    // The screen you are on stays put: a second tap on the same tab must not close the video.
-    if (tab.dataset.tab === state.tab) { setSheet(false); return; }
-    state.tab = tab.dataset.tab;
-    state.open = null;
-    setSheet(false);
-    window.scrollTo(0, 0);
-    return;
-  }
+  if (tab) { switchTab(tab.dataset.tab); return; }
 
   const saveButton = event.target.closest('[data-save]');
   if (saveButton) {
@@ -876,7 +882,7 @@ document.addEventListener('click', event => {
   }
 
   const goto = event.target.closest('[data-goto]');
-  if (goto) { state.tab = goto.dataset.goto; render(); return; }
+  if (goto) { switchTab(goto.dataset.goto); return; }
 
   const toggle = event.target.closest('[data-set]');
   if (toggle) {
@@ -1007,9 +1013,26 @@ document.addEventListener('change', async event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape') return;
-  if (state.sheet) { setSheet(false); return; }
-  if (state.open) { state.open = null; render(); }
+  if (event.key === 'Escape') {
+    // Escape steps back one layer and never further: the channel list, then the video, then a
+    // search, then Settings. Being on a phone with no Escape key costs nothing here.
+    if (state.sheet) { setSheet(false); return; }
+    if (state.open) { state.open = null; render(); return; }
+    if (state.q) { state.q = ''; render(); return; }
+    if (state.tab === 'settings') switchTab(state.prevTab);
+    return;
+  }
+  // The three screens announce themselves as tabs, so the arrow keys move between them, all the
+  // way round: left from New lands on Saved instead of stopping at the first screen.
+  const tab = event.target.closest && event.target.closest('[role="tab"]');
+  if (!tab || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+  const tabs = Array.from(document.querySelectorAll('.tabs [role="tab"]'));
+  const step = event.key === 'ArrowRight' ? 1 : -1;
+  const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+  if (!next) return;
+  event.preventDefault();
+  switchTab(next.dataset.tab);
+  next.focus();
 });
 
 // ---------- boot ----------
