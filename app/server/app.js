@@ -192,12 +192,13 @@ export function createApp({
 
       // ---- reading state ----
       if (route === '/api/state' && req.method === 'GET') {
-        const { data, error } = current();
+        const { data, error, notice } = current();
         json(res, 200, {
           data,
           meta: Object.assign({}, data.meta, {
             ytdlp: await ytdlpOnce(),
-            storeError: error || '',
+            // A bad file, or a library still under its old name: either way, say why in Settings.
+            storeError: error || notice || '',
             // What Settings can offer to bring back, without reading the copy again.
             snapshot: (info => info && { name: info.name, channels: info.channels, videos: info.videos })(snapshotInfo())
           })

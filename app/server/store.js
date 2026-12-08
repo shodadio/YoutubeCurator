@@ -42,7 +42,16 @@ function adoptLegacyStore(dir) {
   const older = path.join(dir, LEGACY_NAME);
   try {
     if (!fs.existsSync(file) && fs.existsSync(older)) fs.renameSync(older, file);
-  } catch { /* a folder that refuses the move reports the read error instead */ }
+    return { file };
+  } catch (error) {
+    // The library is still there under its old name: read it where it is, and say why it stayed.
+    // An empty screen would look like the library had been lost to the rename.
+    return {
+      file: older,
+      notice: 'The library could not be moved to ' + STORE_NAME + ' (' + error.message +
+        '), so it is being read as ' + LEGACY_NAME + '.'
+    };
+  }
 }
 
 function isIsoDate(value) {
@@ -122,8 +131,7 @@ function orderVideos(videos) {
 }
 
 export function loadStore(dir) {
-  adoptLegacyStore(dir);
-  const file = storePath(dir);
+  const { file, notice } = adoptLegacyStore(dir);
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
@@ -132,7 +140,8 @@ export function loadStore(dir) {
     return { data: emptyState(), error: 'Could not read ' + file + ': ' + error.message };
   }
   try {
-    return { data: normalise(JSON.parse(text)) };
+    const data = normalise(JSON.parse(text));
+    return notice ? { data, notice } : { data };
   } catch {
     // Never throw the file away. Move it aside so it can be looked at by hand.
     const aside = file + '.corrupt-' + Date.now();

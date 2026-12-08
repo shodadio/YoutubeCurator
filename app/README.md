@@ -13,7 +13,7 @@ Then open <http://localhost:4173>. Node 20 or newer; there are no dependencies t
 
 The library lives in `data/youtubecurator.json` next to the app. Delete it — or use Settings →
 Danger — to start again. A library left under the old `quiet.json` name is moved into place on
-the first run.
+the first run. If the move is refused, it is read where it is and Settings says why.
 
 ## Where the videos come from
 

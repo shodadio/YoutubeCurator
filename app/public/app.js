@@ -1023,7 +1023,9 @@ document.addEventListener('keydown', event => {
     const res = await api('/api/state');
     state.data = res.data;
     state.meta = res.meta;
-    if (res.meta.storeError) state.error = res.meta.storeError;
+    // A library read from its old name, or a file set aside, is said out loud as well as kept in
+    // Settings: nobody should have to go looking for why the library is not what they left.
+    if (res.meta.storeError) { state.error = res.meta.storeError; toast(res.meta.storeError); }
     render();
     if (state.data.settings.refreshOnOpen && state.data.channels.length) check();
   } catch (error) {
