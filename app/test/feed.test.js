@@ -72,3 +72,20 @@ test('the whole roster is checked, and one bad channel does not hide the rest', 
   assert.equal(errors.length, 1);
   assert.equal(errors[0].ch, B);
 });
+
+// The page shows a bar, so the check says how far it has got: one count per channel answered,
+// whether that channel brought videos or an error.
+test('the check reports each channel as it answers', async () => {
+  const seen = [];
+  const fetchImpl = async url => (url.includes(B)
+    ? { ok: false, status: 500, text: async () => '' }
+    : { ok: true, text: async () => FEED });
+
+  const { videos } = await fetchAll([{ id: A }, { id: B }], {
+    fetchImpl,
+    onProgress: (done, total) => seen.push(done + '/' + total)
+  });
+
+  assert.deepEqual(seen, ['1/2', '2/2'], 'a failed channel still counts as answered');
+  assert.equal(videos.length, 2);
+});
