@@ -7,7 +7,7 @@ import { snapshotDaily, snapshotDir, newestSnapshot, SNAPSHOT_KEEP } from '../se
 import { saveStore, emptyState, storePath } from '../server/store.js';
 
 const copies = dir => {
-  try { return fs.readdirSync(snapshotDir(dir)).filter(name => name.startsWith('quiet-')).sort(); }
+  try { return fs.readdirSync(snapshotDir(dir)).filter(name => name.startsWith('youtubecurator-')).sort(); }
   catch { return []; }
 };
 
@@ -25,7 +25,7 @@ test('the first save of a day keeps the library as the day found it', t => {
 
   const kept = copies(dir);
   assert.equal(kept.length, 1);
-  assert.match(kept[0], /^quiet-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.match(kept[0], /^youtubecurator-\d{4}-\d{2}-\d{2}\.json$/);
   assert.equal(fs.readFileSync(path.join(snapshotDir(dir), kept[0]), 'utf8'), '{"before":"today"}');
 });
 
@@ -50,7 +50,7 @@ test('only the last seven copies are kept', t => {
   const dir = tempDir(t);
   fs.mkdirSync(snapshotDir(dir), { recursive: true });
   for (let day = 1; day <= 10; day += 1) {
-    const name = 'quiet-2026-11-' + String(day).padStart(2, '0') + '.json';
+    const name = 'youtubecurator-2026-11-' + String(day).padStart(2, '0') + '.json';
     fs.writeFileSync(path.join(snapshotDir(dir), name), '{}');
   }
   fs.writeFileSync(storePath(dir), '{}');
@@ -59,8 +59,8 @@ test('only the last seven copies are kept', t => {
 
   const kept = copies(dir);
   assert.equal(kept.length, SNAPSHOT_KEEP);
-  assert.equal(kept.includes('quiet-2026-11-11.json'), true, 'today is kept');
-  assert.equal(kept.includes('quiet-2026-11-01.json'), false, 'the oldest are dropped');
+  assert.equal(kept.includes('youtubecurator-2026-11-11.json'), true, 'today is kept');
+  assert.equal(kept.includes('youtubecurator-2026-11-01.json'), false, 'the oldest are dropped');
 });
 
 test('a file that is not one of the copies is left alone', t => {
@@ -76,9 +76,20 @@ test('the newest copy is the one offered back', t => {
   assert.equal(newestSnapshot(dir), null, 'no folder, nothing to offer');
 
   fs.mkdirSync(snapshotDir(dir), { recursive: true });
-  fs.writeFileSync(path.join(snapshotDir(dir), 'quiet-2026-11-08.json'), '{}');
-  fs.writeFileSync(path.join(snapshotDir(dir), 'quiet-2026-11-10.json'), '{}');
+  fs.writeFileSync(path.join(snapshotDir(dir), 'youtubecurator-2026-11-08.json'), '{}');
+  fs.writeFileSync(path.join(snapshotDir(dir), 'youtubecurator-2026-11-10.json'), '{}');
   fs.writeFileSync(path.join(snapshotDir(dir), 'notes.txt'), 'not a copy');
 
-  assert.equal(newestSnapshot(dir).name, 'quiet-2026-11-10.json');
+  assert.equal(newestSnapshot(dir).name, 'youtubecurator-2026-11-10.json');
+});
+
+// The folder was named after the old app name; the copies in it are still copies.
+test('copies kept under the old name are found and offered back', t => {
+  const dir = tempDir(t);
+  const older = path.join(dir, 'quiet-backups');
+  fs.mkdirSync(older, { recursive: true });
+  fs.writeFileSync(path.join(older, 'quiet-2026-11-09.json'), '{}');
+
+  assert.equal(newestSnapshot(dir).name, 'quiet-2026-11-09.json');
+  assert.equal(fs.existsSync(older), false, 'the folder moved to its new name');
 });

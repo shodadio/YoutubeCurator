@@ -136,7 +136,7 @@ test('export then import restores, and reset clears', async t => {
 
   const exported = await (await fetch(base + '/api/export')).text();
   const envelope = JSON.parse(exported);
-  assert.equal(envelope.app, 'quiet');
+  assert.equal(envelope.app, 'youtubecurator');
   assert.equal(envelope.data.channels.length, 2);
 
   await post(base, '/api/reset');
@@ -171,7 +171,7 @@ test('static files are served and nothing outside public is', async t => {
   const { base } = await start(t);
   const page = await fetch(base + '/');
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Quiet/);
+  assert.match(await page.text(), /YoutubeCurator/);
 
   assert.equal((await fetch(base + '/app.css')).status, 200);
 
@@ -403,7 +403,7 @@ test('the day\u2019s copy is offered in settings and can be put back', async t =
   await post(base, '/api/roster', { text: CSV });
 
   const withCopy = await (await fetch(base + '/api/state')).json();
-  assert.match(withCopy.meta.snapshot.name, /^quiet-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.match(withCopy.meta.snapshot.name, /^youtubecurator-\d{4}-\d{2}-\d{2}\.json$/);
   assert.equal(withCopy.meta.snapshot.channels, 2);
 
   // Lose the roster, then bring the copy back.
@@ -412,5 +412,5 @@ test('the day\u2019s copy is offered in settings and can be put back', async t =
 
   const back = await (await post(base, '/api/snapshots/restore', {})).json();
   assert.equal(back.data.channels.length, 2, 'the roster from the start of the day is back');
-  assert.match(back.restoredFrom, /^quiet-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.match(back.restoredFrom, /^youtubecurator-\d{4}-\d{2}-\d{2}\.json$/);
 });

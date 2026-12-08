@@ -3,7 +3,9 @@
 // never silently drop part of a library.
 import { normalise } from './store.js';
 
-export const BACKUP_APP = 'quiet';
+export const BACKUP_APP = 'youtubecurator';
+// A backup exported under the old app name still restores: the name changed, the shape did not.
+const PREVIOUS_APP = 'quiet';
 // Version 2 adds the saved mark. An older build refuses a version 2 file rather than
 // restoring it and dropping every save it cannot read.
 export const BACKUP_VERSION = 2;
@@ -28,19 +30,21 @@ export function buildBackup(data, now = new Date()) {
 export function readBackup(text) {
   let value;
   try { value = JSON.parse(text); }
-  catch { return { ok: false, error: 'That file is not valid JSON, so it is not a Quiet backup.' }; }
+  catch { return { ok: false, error: 'That file is not valid JSON, so it is not a YoutubeCurator backup.' }; }
 
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return { ok: false, error: 'That file is not a Quiet backup.' };
+    return { ok: false, error: 'That file is not a YoutubeCurator backup.' };
   }
-  if (value.app !== BACKUP_APP) return { ok: false, error: 'That file was not written by Quiet.' };
+  if (value.app !== BACKUP_APP && value.app !== PREVIOUS_APP) {
+    return { ok: false, error: 'That file was not written by YoutubeCurator.' };
+  }
 
   const version = typeof value.version === 'number' ? value.version : NaN;
   if (!Number.isFinite(version) || version < 1) {
     return { ok: false, error: 'That backup does not say which version wrote it.' };
   }
   if (version > BACKUP_VERSION) {
-    return { ok: false, error: 'That backup was written by a newer version of Quiet. Update the app, then restore it.' };
+    return { ok: false, error: 'That backup was written by a newer version of YoutubeCurator. Update the app, then restore it.' };
   }
 
   const data = value.data;

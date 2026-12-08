@@ -40,7 +40,7 @@ export async function fetchFeed(channelId, { fetchImpl = fetch, timeout = 8000 }
   try {
     const res = await fetchImpl(FEED_URL(channelId), {
       signal: controller.signal,
-      headers: { 'user-agent': 'Quiet/0.1 (personal subscriptions reader)' }
+      headers: { 'user-agent': 'YoutubeCurator/0.1 (personal subscriptions reader)' }
     });
     if (!res.ok) return { error: 'the feed answered HTTP ' + res.status };
     const xml = await res.text();

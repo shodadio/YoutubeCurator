@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Quiet</title>
+<meta name="theme-color" content="#0e1114" />
+<title>YoutubeCurator</title>
 <link rel="icon" href="/icon-32.png" sizes="32x32" type="image/png" />
 <link rel="icon" href="/icon-64.png" sizes="64x64" type="image/png" />
 <link rel="apple-touch-icon" href="/icon-180.png" />
@@ -11,24 +12,25 @@
 </head>
 <body>
 
-<div class="shell">
-  <header class="masthead">
-    <div class="brand"><img class="mark" src="/icon-64.png" alt="" width="26" height="26" />Quiet</div>
-    <div class="dateline" id="dateline"></div>
-  </header>
-  <div class="rulepair"><div class="heavy"></div><div class="hair"></div></div>
+<header class="masthead">
+  <div class="mast-in">
+    <div class="brand"><img class="mark" src="/icon-64.png" alt="" width="20" height="20" />YoutubeCurator</div>
+    <div class="mast-side">
+      <span class="status" id="dateline"></span>
+      <button class="set" type="button" data-tab="settings">Settings</button>
+    </div>
+  </div>
+</header>
 
-  <main id="view"></main>
-</div>
+<main id="view"></main>
 
 <footer class="foot">
   <div class="foot-in">
     <div class="dock" id="dock" hidden></div>
     <nav class="tabs" role="tablist" aria-label="Screens">
-      <button class="tab" role="tab" data-tab="new" aria-selected="true">New <span class="count" id="count-new"></span></button>
+      <button class="tab" role="tab" data-tab="new" aria-selected="true">New</button>
       <button class="tab" role="tab" data-tab="all" aria-selected="false">All</button>
       <button class="tab" role="tab" data-tab="saved" aria-selected="false">Saved</button>
-      <button class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
     </nav>
   </div>
 </footer>

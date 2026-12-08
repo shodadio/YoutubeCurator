@@ -31,7 +31,19 @@ export function emptyState() {
   };
 }
 
-export const storePath = dir => path.join(dir, 'quiet.json');
+const STORE_NAME = 'youtubecurator.json';
+// The library carried the old name until the app was renamed: it is moved into place once, on the
+// first read or write, so a library nobody exported is still there afterwards.
+const LEGACY_NAME = 'quiet.json';
+export const storePath = dir => path.join(dir, STORE_NAME);
+
+function adoptLegacyStore(dir) {
+  const file = storePath(dir);
+  const older = path.join(dir, LEGACY_NAME);
+  try {
+    if (!fs.existsSync(file) && fs.existsSync(older)) fs.renameSync(older, file);
+  } catch { /* a folder that refuses the move reports the read error instead */ }
+}
 
 function isIsoDate(value) {
   return typeof value === 'string' && value !== '' && !Number.isNaN(Date.parse(value));
@@ -110,6 +122,7 @@ function orderVideos(videos) {
 }
 
 export function loadStore(dir) {
+  adoptLegacyStore(dir);
   const file = storePath(dir);
   let text;
   try {
@@ -133,6 +146,7 @@ export function loadStore(dir) {
 
 export function saveStore(dir, data) {
   fs.mkdirSync(dir, { recursive: true });
+  adoptLegacyStore(dir);
   const file = storePath(dir);
   // Before today's first change, keep the library as the day found it: that copy is the state a
   // reset cannot take away.
