@@ -6,6 +6,9 @@ import { CHANNEL_ID, VIDEO_ID } from './common.js';
 import { snapshotDaily } from './snapshots.js';
 
 const PLAYERS = ['youtube', 'piped', 'local'];
+// A cap on the height asked of the local source. 0 asks for the best there is, which on a phone
+// can mean a file far larger than the screen that plays it.
+const QUALITIES = [0, 480, 720, 1080, 1440, 2160];
 
 function defaultSettings() {
   return {
@@ -17,7 +20,8 @@ function defaultSettings() {
     autoRoll: false,
     // On: a card shows the video's own still, which is the picture the post is about. The
     // channel's colour and initial stay behind it while it loads, or if it cannot be found.
-    posters: true
+    posters: true,
+    localQuality: 1080
   };
 }
 
@@ -27,7 +31,7 @@ export function emptyState() {
     channels: [],
     videos: [],
     settings: defaultSettings(),
-    meta: { lastChecked: '', feedErrors: [] }
+    meta: { lastChecked: '', feedErrors: [], missed: [] }
   };
 }
 
@@ -74,7 +78,9 @@ export function normalise(raw) {
       data.channels.push({
         id,
         name: typeof c.name === 'string' && c.name.trim() ? c.name.trim() : id,
-        handle: typeof c.handle === 'string' ? c.handle : ''
+        handle: typeof c.handle === 'string' ? c.handle : '',
+        // A snoozed channel keeps its videos here and is left out of checks until the day passes.
+        snoozedUntil: isIsoDate(c.snoozedUntil) ? new Date(c.snoozedUntil).toISOString() : ''
       });
     }
     data.channels.sort((a, b) => a.name.localeCompare(b.name));
@@ -93,6 +99,8 @@ export function normalise(raw) {
         title: typeof v.title === 'string' && v.title.trim() ? v.title.trim() : id,
         published: isIsoDate(v.published) ? new Date(v.published).toISOString() : '',
         watched: v.watched === true,
+        // When it was marked, so the library can say "watched on Tuesday" and not only "watched".
+        watchedAt: v.watched === true && isIsoDate(v.watchedAt) ? new Date(v.watchedAt).toISOString() : '',
         saved: v.saved === true,
         // Where the playhead stopped, in whole seconds. 0 means "from the start".
         resume: Number.isFinite(v.resume) && v.resume > 0 ? Math.min(86400, Math.round(v.resume)) : 0
@@ -110,6 +118,7 @@ export function normalise(raw) {
   if (typeof saved.pipedApi === 'string' && /^[a-z0-9.-]{3,253}$/i.test(saved.pipedApi)) {
     data.settings.pipedApi = saved.pipedApi;
   }
+  if (QUALITIES.includes(saved.localQuality)) data.settings.localQuality = saved.localQuality;
 
   const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
   data.meta.lastChecked = isIsoDate(meta.lastChecked) ? new Date(meta.lastChecked).toISOString() : '';
@@ -118,6 +127,14 @@ export function normalise(raw) {
       .filter(e => e && typeof e.ch === 'string' && typeof e.message === 'string')
       .slice(0, 200)
       .map(e => ({ ch: e.ch, message: e.message.slice(0, 200) }));
+  }
+  // Channels that answered with a full feed whose oldest entry was newer than anything ever stored:
+  // they posted more than one check can see, and the library says so rather than pretending.
+  if (Array.isArray(meta.missed)) {
+    data.meta.missed = meta.missed
+      .filter(m => m && typeof m.ch === 'string' && isIsoDate(m.at))
+      .slice(0, 200)
+      .map(m => ({ ch: m.ch, at: new Date(m.at).toISOString() }));
   }
   return data;
 }
@@ -199,6 +216,13 @@ export function mergeVideos(existing, incoming, { perChannel = 15, total = 5000 
     kept.push(v);
   }
   // `added` is what the reader is told about, so it counts only the videos that were kept.
-  const videos = kept.slice(0, total);
+  // The total is a ceiling on the file, not on the reader's own marks: a saved video is kept
+  // however old it gets, even when the library is already at the ceiling.
+  let videos = kept.slice(0, total);
+  if (kept.length > total) {
+    const holds = kept.filter(v => pinned.has(v.id));
+    videos = holds.concat(kept.filter(v => !pinned.has(v.id))).slice(0, Math.max(total, holds.length));
+    videos = orderVideos(videos);
+  }
   return { videos, added: videos.filter(v => fresh.has(v.id)).length };
 }
