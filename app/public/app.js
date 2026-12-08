@@ -171,13 +171,51 @@ function scrollToCard(id) {
 function switchTab(name) {
   if (name === state.tab) { setSheet(false); return; }
   // Settings is a screen you visit, not one you live in: Escape puts you back where you were.
-  if (name === 'settings') state.prevTab = state.tab;
+  if (name === 'settings') { state.prevTab = state.tab; markBack(); }
   state.tab = name;
   state.open = null;
   state.q = '';
+  // A question asked in Settings is for that visit: leaving without answering drops it.
+  state.pendingRestore = null;
+  state.pendingReset = false;
+  state.pendingSnapshot = false;
   setSheet(false);
   window.scrollTo(0, 0);
 }
+
+// ---------- going back ----------
+// A phone's Back gesture is navigation too, so it closes what is open rather than leaving the app:
+// the channel list, then the video, then Settings. One marker entry stands in front of the app
+// while any of those is open, and is put back after a step if another one is still open.
+let dropping = false;
+
+const layerOpen = () => Boolean(state.sheet || state.open || state.tab === 'settings');
+// A marker being taken back is no longer ours to rely on.
+const marked = () => !dropping && Boolean(history.state && history.state.back);
+
+// A close from a button, a tap or Escape takes the marker with it, so no Back press is left
+// waiting for something already shut. Only one is ever taken back at a time.
+function markBack() { if (!marked()) history.pushState({ back: true }, ''); }
+function unmarkBack() {
+  if (!marked()) return;
+  dropping = true;
+  history.back();
+}
+
+window.addEventListener('popstate', () => {
+  if (dropping) {
+    // That step was ours, not the reader's. If something opened while it was in flight, guard it.
+    dropping = false;
+    if (layerOpen()) markBack();
+    return;
+  }
+  if (!layerOpen()) return;
+  if (state.sheet) setSheet(false);
+  else if (state.open) { state.open = null; render(); }
+  else switchTab(state.prevTab);
+  // Something is still open underneath: mark again, so the next Back closes that and not the app.
+  if (layerOpen()) markBack();
+});
 
 // ---------- New ----------
 function screenNew() {
@@ -379,7 +417,7 @@ function setSheet(open) {
   state.sheetQ = '';
   render();
   // The box is the reason the sheet exists, so it is ready to type in.
-  if (open) { const box = $('#sheet-search'); if (box) box.focus(); }
+  if (open) { markBack(); const box = $('#sheet-search'); if (box) box.focus(); }
 }
 
 // ---------- Settings ----------
@@ -616,6 +654,9 @@ function render() {
 
   mountSlot();
   renderDock();
+
+  // Whatever closed the last layer, its marker goes with it.
+  if (!layerOpen()) unmarkBack();
 }
 
 function mountSlot() {
@@ -664,6 +705,7 @@ function mountSlot() {
       if (switched) { state.tab = 'all'; state.q = ''; state.ch = null; }
       state.playNext = true;
       state.open = nextId;
+      markBack();
       render();
       scrollToCard(nextId);
       // The list changed on its own, so say why: a silent jump to another screen reads as a bug.
@@ -840,6 +882,7 @@ document.addEventListener('click', event => {
   if (row) {
     const id = row.dataset.open;
     state.open = state.open === id ? null : id;
+    if (state.open) markBack();
     render();
     return;
   }
@@ -1037,6 +1080,9 @@ document.addEventListener('keydown', event => {
 
 // ---------- boot ----------
 (async function boot() {
+  // A reload leaves the marker of whatever was open, with nothing open behind it. Drop the flag
+  // without taking the entry back: only a close the reader can see should move them.
+  if (history.state && history.state.back) history.replaceState(null, '');
   // A poster that does not load leaves the channel's own colour and initial behind it, rather
   // than a broken-image glyph at 16:9.
   $('#view').addEventListener('error', event => {
