@@ -27,13 +27,14 @@ const MAX_DRAIN = 8 * 1024 * 1024;
 // requests, so it is refused by name rather than half-checked.
 const MAX_CHANNELS = 5000;
 
-// The public folder holds exactly four kinds of file. The image type matters: these are served
-// with nosniff, so an icon sent as opaque bytes is an icon the browser refuses to draw.
+// The public folder holds exactly five kinds of file. The image and font types matter: these are
+// served with nosniff, so an icon or a face sent as opaque bytes is one the browser may refuse.
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.png': 'image/png',
+  '.woff2': 'font/woff2',
   // What makes the app installable on a phone's home screen.
   '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
