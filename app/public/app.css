@@ -242,6 +242,7 @@ body.is-sheet{overflow:hidden}
 .chanrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .chanrow .nm{font-size:13.5px}
 .chanrow .hd{font-family:var(--mono);font-size:11px;color:var(--ink3);margin-left:7px}
+.chanrow .hd + .hd{margin-left:5px}
 .rm{
   appearance:none;background:none;border:0;padding:4px 0;cursor:pointer;
   font-size:12px;font-weight:600;color:var(--ink3);
@@ -328,6 +329,23 @@ body.is-sheet{overflow:hidden}
   opacity:0;pointer-events:none;transition:opacity .16s ease,transform .16s ease;
 }
 .toast.show{opacity:1;transform:translate(-50%,0)}
+/* The one toast that offers to take its own news back. */
+.toast-act{
+  appearance:none;background:none;border:0;padding:0 0 0 10px;cursor:pointer;
+  font:inherit;font-weight:700;color:#9ecbff;text-decoration:underline;text-underline-offset:2px;
+}
+
+/* ---- videos already started ---- */
+.shelf{margin-top:20px;border-bottom:1px solid var(--line)}
+.shelf-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.shelf-head h2{margin:0;font-size:14px;font-weight:650;letter-spacing:-.014em}
+.shelf-list{margin-top:2px}
+
+/* ---- the two filters over All ---- */
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+
+/* Two small actions on one channel row. */
+.chanacts{display:flex;gap:14px;flex:none}
 
 @media (max-width:520px){
   .mast-in{padding:0 14px;height:50px}
