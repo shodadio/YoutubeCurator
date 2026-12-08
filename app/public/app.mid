@@ -1,0 +1,300 @@
+      '<div class="setrow" style="margin-top:6px"><div><div class="label">Load video pictures</div>' +
+        '<div class="sub">Card covers come from i.ytimg.com, Google\u2019s image host, one request per card. ' +
+        'Off, each card keeps its channel\u2019s colour and initial, and no picture is requested.</div></div>' +
+        '<button class="switch" role="switch" aria-checked="' + s.posters + '" data-set="posters" aria-label="Load video pictures"></button></div>' +
+      '<p class="datanote">Pictures come from YouTube, so it sees that this computer asked for each card. ' +
+        'Switch them off above and no picture is fetched.</p>' +
+    '</section>' +
+
+    '<section class="section"><h2>Your data</h2>' +
+      '<p class="hint">The roster, the videos and these settings are one JSON file on this machine, in ' +
+        '<code>data/youtubecurator.json</code>. Keep a copy and you can bring it back, or move it to another computer.</p>' +
+      '<p class="datanote">Before the first change of each day, YoutubeCurator also keeps a copy of the library ' +
+        'as it found it — seven days deep, in <code>data/youtubecurator-backups/</code>.</p>' +
+      '<div class="actions">' +
+        '<button class="btn primary" data-export="1">Export a copy</button>' +
+        '<button class="btn" data-restore="1">Restore from a backup</button>' +
+        '<input class="file" id="restore-file" type="file" accept="application/json,.json" />' +
+      '</div>' +
+      (state.error ? '<p class="datanote error" role="alert">' + esc(state.error) + '</p>' : '') +
+      (state.notice ? '<p class="datanote" role="status">' + esc(state.notice) + '</p>' : '') +
+      restorePrompt() +
+      snapshotRow() +
+      snapshotPrompt() +
+    '</section>' +
+
+    '<section class="section"><h2>Roster</h2>' +
+      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in All, labelled as ' +
+        'coming from a removed channel. Snoozing keeps it out of checks for a week.</p>' +
+      '<div class="tools"><input class="search" id="channel-add" type="text" ' +
+        'placeholder="Paste a channel link or @handle" aria-label="Add a channel by its address" /></div>' +
+      '<div class="actions"><button class="btn" data-add-channel="1">Add the channel</button></div>' +
+      (channels.length ? rows : '<p class="hint">No channels yet. Import subscriptions.csv, or add one above.</p>') +
+    '</section>' +
+
+    '<section class="section danger"><h2>Danger</h2>' +
+      '<p class="hint">Erasing is immediate. Settings \u2192 Your data can bring back the copy from the ' +
+        'start of the day \u2014 anything marked since this morning is lost.</p>' +
+      '<div class="actions"><button class="btn danger" data-reset="1">Reset to factory settings</button></div>' +
+      resetPrompt() +
+    '</section>';
+}
+
+function playerNote(source) {
+  if (source === 'youtube') return 'YouTube\u2019s own embed. Ads play, and the private mode sends no cookies. SponsorBlock reads the playhead from the player\u2019s own API and seeks past the read.';
+  if (source === 'piped') return 'A Piped instance resolves the stream and serves it: no ads, no YouTube player. Public instances come and go, so one failing is expected \u2014 the next on the list is tried automatically.';
+  return 'The stream is resolved on this machine with yt-dlp and played directly, so there is no ad-bearing player at all.';
+}
+
+function restorePrompt() {
+  const pending = state.pendingRestore;
+  if (!pending) return '';
+  const when = pending.exportedAt ? new Date(pending.exportedAt).toLocaleString() : 'a backup with no date';
+  return '<div class="confirm"><p><b>Replace this library?</b> The roster, the videos and the settings here ' +
+    'are replaced by ' + esc(when) + ' \u2014 ' + pending.channels + ' channels and ' + pending.videos +
+    ' videos. It replaces rather than merges, and this cannot be undone.</p>' +
+    '<div class="actions" style="margin-top:0">' +
+      '<button class="btn primary" data-apply-restore="1">Replace with the backup</button>' +
+      '<button class="btn" data-cancel-restore="1">Keep this library</button>' +
+    '</div></div>';
+}
+
+// A mistaken reset is the one thing the day's copy exists for, so the way back sits beside the
+// library's other copies rather than in a folder the owner has to find.
+function snapshotDay(name) {
+  const date = new Date(String(name).slice(6, 16) + 'T12:00:00');
+  return Number.isNaN(date.getTime())
+    ? 'that day'
+    : date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+}
+
+// How far back a copy goes, in days: a safety net nobody has refreshed for a week should say so
+// before the button is pressed, not after.
+function snapshotWhen(name) {
+  const date = new Date(String(name).slice(6, 16) + 'T12:00:00');
+  if (Number.isNaN(date.getTime())) return 'an undated day';
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  const days = Math.round((noon - date) / 86400000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return days + ' days ago';
+}
+
+function snapshotRow() {
+  const snap = state.meta.snapshot;
+  if (!snap) return '<p class="datanote">No daily copy yet \u2014 one is kept at the start of each day.</p>';
+  return '<p class="datanote">The newest copy is from ' + snapshotWhen(snap.name) + ' \u2014 ' +
+    snap.channels + ' channel' + (snap.channels === 1 ? '' : 's') + ' and ' +
+    snap.videos + ' video' + (snap.videos === 1 ? '' : 's') + '.</p>' +
+    '<div class="actions"><button class="btn" data-snapshot-restore="1">Bring back that copy</button></div>';
+}
+
+function snapshotPrompt() {
+  const snap = state.meta.snapshot;
+  if (!state.pendingSnapshot || !snap) return '';
+  return '<div class="confirm"><p><b>Put back the copy from ' + snapshotWhen(snap.name) +
+    ' (' + snapshotDay(snap.name) + ')?</b> ' +
+    'The roster, the videos and the settings here are replaced by ' + snap.channels + ' channels and ' +
+    snap.videos + ' videos. Anything marked since then is lost. The copy itself stays where it is.</p>' +
+    '<div class="actions" style="margin-top:0">' +
+      '<button class="btn primary" data-apply-snapshot="1">Put it back</button>' +
+      '<button class="btn" data-cancel-snapshot="1">Keep this library</button>' +
+    '</div></div>';
+}
+
+function resetPrompt() {
+  if (!state.pendingReset) return '';
+  return '<div class="confirm danger"><p><b>Erase everything?</b> The roster (' + state.data.channels.length +
+    ' channels), the ' + state.data.videos.length + ' videos it has seen, your watched marks and these ' +
+    'settings are deleted from <code>data/youtubecurator.json</code>. A copy you already exported is a file on your ' +
+    'disk and is not touched. This cannot be undone.</p>' +
+    '<div class="actions" style="margin-top:0">' +
+      '<button class="btn danger" data-apply-reset="1">Erase everything</button>' +
+      '<button class="btn" data-cancel-reset="1">Keep my data</button>' +
+    '</div></div>';
+}
+
+// ---------- paint ----------
+function updateChrome() {
+  const unread = state.data.channels.length ? unreadVideos().length : 0;
+  // The bar answers the one question the app is opened with: is there anything waiting?
+  $('#dateline').textContent = !state.data.channels.length ? 'No channels yet'
+    : unread ? unread + ' new' : 'Nothing new';
+  document.querySelectorAll('[role="tab"]').forEach(tab => {
+    tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab));
+  });
+  // Settings left the tab row, so it is marked as the current page rather than a selected tab.
+  const set = $('.set');
+  if (set) set.setAttribute('aria-current', state.tab === 'settings' ? 'page' : 'false');
+}
+
+// The dock is the promise that the video is still there once the list has scrolled away: one tap
+// brings the playing card back, and closing it from here stops the video.
+function renderDock() {
+  const el = $('#dock');
+  if (!el) return;
+  const video = state.open ? state.data.videos.find(v => v.id === state.open) : null;
+  // No player, no dock: it names the thing that is actually playing on this screen.
+  const show = Boolean(video) && Boolean(state.player) &&
+    (state.tab === 'new' || state.tab === 'all' || state.tab === 'saved');
+  el.hidden = !show;
+  if (!show) { el.innerHTML = ''; return; }
+  const channel = chanOf(video.ch);
+  const saved = video.saved === true;
+  el.innerHTML = '<button class="dock-main" data-dock-show="1">' +
+      '<span class="dock-dot" aria-hidden="true"></span>' +
+      '<span class="dock-text">' +
+        '<span class="dock-k">Playing' + (channel ? ' \u00b7 ' + esc(channel.name) : '') + '</span>' +
+        '<span class="dock-t">' + esc(video.title) + '</span>' +
+      '</span>' +
+    '</button>' +
+    '<button class="dock-x" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
+      'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
+      (saved ? 'Saved' : 'Save') + '</button>' +
+    '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>';
+}
+
+function render() {
+  if (!state.data) return;
+  $('#view').innerHTML = state.tab === 'new' ? screenNew()
+    : state.tab === 'all' ? screenAll()
+    : state.tab === 'saved' ? screenSaved()
+    : screenSettings();
+
+  document.body.classList.toggle('is-sheet', Boolean(state.sheet));
+
+  updateChrome();
+
+  const search = $('#search');
+  if (search && document.activeElement !== search) search.value = state.q;
+
+  mountSlot();
+  renderDock();
+
+  // Whatever closed the last layer, its marker goes with it.
+  if (!layerOpen()) unmarkBack();
+}
+
+function progressLine(done, total) {
+  return done + ' of ' + total + (total === 1 ? ' channel answered' : ' channels answered');
+}
+
+// The bar is moved where it stands rather than by rebuilding the screen: a render per channel
+// would take the note away and put it back under the reader every few milliseconds.
+function paintProgress() {
+  const bar = $('#progress');
+  if (!bar) return;
+  const total = state.progress.total;
+  const done = Math.min(state.progress.done, total);
+  const fill = bar.querySelector('.loadbar-fill');
+  if (fill) fill.style.width = (total ? Math.round((done / total) * 100) : 0) + '%';
+  bar.setAttribute('aria-valuenow', String(done));
+  const label = $('#progress-label');
+  if (label) label.textContent = progressLine(done, total);
+}
+
+function mountSlot() {
+  if (state.player) { state.player.destroy(); state.player = null; }
+  const slot = $('.slot');
+  if (!slot) return;
+  const video = state.data.videos.find(v => v.id === state.open);
+  if (!video) return;
+  // beginPlay is only true when auto-roll just moved us here: the reader already clicked, so the
+  // next one starts on its own instead of waiting for a second press.
+  const beginPlay = state.playNext;
+  state.playNext = false;
+  state.player = createPlayer({
+    el: slot,
+    video,
+    settings: state.data.settings,
+    ytdlp: state.meta.ytdlp,
+    beginPlay,
+    startAt: video.resume || 0,
+    onPosition: seconds => saveResume(video.id, seconds),
+    onWatched: watched => saveWatched(video.id, watched),
+    onSave: saved => markSaved(video.id, saved),
+    onClose: () => { state.open = null; render(); },
+    onNotice: toast,
+    onSwitchSource: source => saveSettings({ player: source }),
+    onFinished: async () => {
+      const ids = queueIds();
+      const nextId = rollTarget({
+        queueIds: ids,
+        libraryIds: state.data.videos.map(v => v.id),
+        watchedIds: state.data.videos.filter(v => v.watched).map(v => v.id),
+        id: video.id,
+        autoRoll: state.data.settings.autoRoll
+      });
+      // Nothing unwatched left anywhere: mark it and leave the player on the end frame.
+      if (!nextId) { await saveWatched(video.id, true); return; }
+      const next = state.data.videos.find(v => v.id === nextId);
+      // Mark first, then open the next card: one render instead of two, so the player that is
+      // about to start is not torn down and rebuilt underneath itself.
+      await markFinished(video.id);
+      if (state.open !== video.id) return; // closed or moved on while the mark was in flight
+      // The roll has left the cards on this screen (New has one per channel), so open the rest
+      // in All, where the next row is written: a video with no row has nothing to
+      // play in. A filter that just ran out would hide it, so the whole list comes back.
+      const switched = !ids.includes(nextId);
+      if (switched) { state.tab = 'all'; state.q = ''; state.ch = null; }
+      state.playNext = true;
+      state.open = nextId;
+      markBack();
+      render();
+      scrollToCard(nextId);
+      // The list changed on its own, so say why: a silent jump to another screen reads as a bug.
+      if (switched) toast('Auto-roll \u00b7 continuing in All');
+      else if (next) toast('Auto-roll \u00b7 ' + next.title);
+    }
+  });
+}
+
+let toastTimer = null;
+let toastAction = null;
+// A toast can offer to take back what it just announced. The one thing worth undoing is the mark
+// that hides a whole screen, so it waits longer than a plain note and leaves without a word.
+function toast(message, action) {
+  const el = $('#toast');
+  toastAction = action || null;
+  el.innerHTML = esc(message) + (action
+    ? ' <button class="toast-act" data-toast-act="1">' + esc(action.label) + '</button>'
+    : '');
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.remove('show');
+    toastAction = null;
+  }, action ? 9000 : 2400);
+}
+
+async function undoWatched(marks) {
+  try {
+    const res = await api('/api/watched-restore', { method: 'POST', body: { marks } });
+    state.data = res.data;
+    render();
+    updateChrome();
+    toast('Marks put back');
+  } catch (error) { toast(error.message); }
+}
+
+// ---------- actions ----------
+// The video that just ended is watched as auto-roll moves past it, so New and its count keep up.
+// This one does not render on its own: the caller is about to open the next card anyway.
+async function markFinished(id) {
+  try {
+    const res = await api('/api/watched', { method: 'POST', body: { id, watched: true } });
+    state.data = res.data;
+  } catch (error) { toast(error.message); }
+}
+
+async function saveWatched(id, watched) {
+  try {
+    const res = await api('/api/watched', { method: 'POST', body: { id, watched } });
+    state.data = res.data;
+    // In place of a re-render: the player you are in keeps playing and only its button flips.
+    if (state.open === id && state.player) state.player.setWatched(watched);
+    else render();
+    updateChrome();
+    toast(watched ? 'Marked watched' : 'Marked unwatched');
+  } catch (error) { toast(error.message); }
