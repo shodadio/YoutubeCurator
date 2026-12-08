@@ -198,13 +198,16 @@ function cardHTML(video) {
   '</article>';
 }
 
-// Auto-roll and a fresh open both bring a card into view; the dock brings you back to it.
+// Auto-roll, a fresh open and the dock all bring a card into view. Its top goes just under the
+// header, so the whole window is left for a player that grows as its segments arrive.
 function scrollToCard(id) {
   if (!id) return;
   const card = document.querySelector('[data-card="' + id + '"]');
   if (!card) return;
-  const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  card.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+  const head = $('.masthead').getBoundingClientRect().height;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const top = window.scrollY + card.getBoundingClientRect().top - head - 16;
+  window.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
 }
 
 // One way to change screens, whether it is a tab, an arrow key, or a link in an empty state: the
@@ -1091,6 +1094,7 @@ document.addEventListener('click', event => {
     state.open = state.open === id ? null : id;
     if (state.open) markBack();
     render();
+    if (state.open) scrollToCard(state.open);
     return;
   }
 
