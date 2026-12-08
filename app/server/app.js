@@ -10,8 +10,11 @@ import { parseRoster } from './roster.js';
 import { fetchAll } from './feed.js';
 import { buildBackup, readBackup } from './backup.js';
 import { newestSnapshot } from './snapshots.js';
+import {
+  loadPositions, savePosition, forgetPosition, forgetPositions, clearPositions, applyPositions
+} from './positions.js';
 import { resolveStream as realResolveStream, ytdlpAvailable as realYtdlpAvailable } from './stream.js';
-import { isVideoId } from './common.js';
+import { CHANNEL_ID, isVideoId } from './common.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC = path.join(HERE, '..', 'public');
@@ -30,8 +33,27 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  '.png': 'image/png'
+  '.png': 'image/png',
+  // What makes the app installable on a phone's home screen.
+  '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
+
+// The names this server answers to unless the operator names others. A request that arrives under
+// someone else's hostname is refused: a page on another site can point a hostname it controls at
+// this machine, and would otherwise read the library as if it were that site.
+const LOCAL_NAMES = ['localhost', '127.0.0.1', '[::1]', '::1'];
+
+function hostNameOf(header) {
+  const value = String(header || '').trim().toLowerCase();
+  if (!value) return '';
+  // An IPv6 literal keeps its brackets, so it is compared as written.
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return end === -1 ? '' : value.slice(0, end + 1);
+  }
+  const colon = value.lastIndexOf(':');
+  return colon === -1 ? value : value.slice(0, colon);
+}
 
 function json(res, status, value, headers = {}) {
   // A client that hung up mid-request must not take the process down with it.
@@ -86,10 +108,49 @@ async function readJson(req) {
 
 // Another site cannot send this type without a preflight this server never answers, so requiring
 // it closes the cross-site "reset the localhost app" hole that local servers usually leave open.
+// A snoozed channel is left out of checks until its day passes. Its videos stay where they are.
+const snoozed = channel => Boolean(channel.snoozedUntil && Date.parse(channel.snoozedUntil) > Date.now());
+
+// A channel that answered with a full feed whose oldest entry is newer than the newest video ever
+// stored posted more than one feed can carry since the last check. Those videos are not reachable
+// from here, so the library records the gap instead of looking complete.
+function missedBeyond(videos, feeds) {
+  const newest = new Map();
+  for (const video of videos) {
+    if (!video.published) continue;
+    const at = Date.parse(video.published);
+    if (!Number.isFinite(at)) continue;
+    if (!newest.has(video.ch) || at > newest.get(video.ch)) newest.set(video.ch, at);
+  }
+  return feeds
+    .filter(feed => feed.full && feed.oldest && newest.has(feed.ch) && feed.oldest > newest.get(feed.ch))
+    .map(feed => feed.ch);
+}
+
 function requireJson(req) {
   const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   if (type !== 'application/json') {
     throw Object.assign(new Error('Send this request as application/json.'), { status: 415 });
+  }
+}
+
+// A browser says where a write came from, and cannot be made to lie about it. The JSON rule above
+// already costs another site a preflight this server never answers; this closes the rest — a
+// hostname borrowed by rebinding is the same origin on paper, but the browser still says so.
+function requireOwnOrigin(req) {
+  const from = 'That request came from another site, so it was refused.';
+  const site = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (site && site !== 'same-origin' && site !== 'none') {
+    throw Object.assign(new Error(from), { status: 403 });
+  }
+  const origin = req.headers.origin;
+  // No Origin at all is not a browser: there is nothing to compare, and nothing able to forge it.
+  if (origin === undefined) return;
+  let said;
+  try { said = new URL(String(origin)); } catch { said = null; }
+  const host = String(req.headers.host || '').trim().toLowerCase();
+  if (!said || said.host.toLowerCase() !== host) {
+    throw Object.assign(new Error(from), { status: 403 });
   }
 }
 
@@ -98,9 +159,14 @@ export function createApp({
   publicDir = DEFAULT_PUBLIC,
   fetchImpl = fetch,
   stream = realResolveStream,
-  hasYtdlp = realYtdlpAvailable
+  hasYtdlp = realYtdlpAvailable,
+  hosts = []
 } = {}) {
   if (!dataDir) throw new Error('createApp needs a dataDir');
+
+  // Anything beyond loopback has to be said out loud: a name is what stops another site from
+  // borrowing this machine's address and reading the library.
+  const answeringTo = new Set(LOCAL_NAMES.concat(hosts.map(name => String(name).toLowerCase())));
 
   let ytdlp = null;
   const ytdlpOnce = () => {
@@ -108,7 +174,39 @@ export function createApp({
     return ytdlp;
   };
 
-  const current = () => loadStore(dataDir);
+  // The library, with the playheads written since it was last saved laid over it. The playheads
+  // live in their own file, so saving one never rewrites the library.
+  const current = () => {
+    const loaded = loadStore(dataDir);
+    const positions = loadPositions(dataDir);
+    loaded.data = Object.assign(loaded.data, {
+      videos: applyPositions(loaded.data.videos, positions)
+    });
+    return loaded;
+  };
+
+  // A channel can arrive as its own address instead of a file. A handle does not carry the id, so
+  // it is looked up once from YouTube's own page; a /channel/ link is read as it is.
+  async function channelFrom(text) {
+    const value = String(text || '').trim();
+    const byId = /UC[A-Za-z0-9_-]{20,24}/.exec(value);
+    if (byId && CHANNEL_ID.test(byId[0])) return { id: byId[0] };
+    const handle = /@([A-Za-z0-9._-]{3,30})/.exec(value);
+    if (!handle) return null;
+    let res;
+    try {
+      res = await fetchImpl('https://www.youtube.com/@' + handle[1], {
+        headers: { 'user-agent': 'YoutubeCurator/0.1 (personal subscriptions reader)' }
+      });
+    } catch {
+      return { error: 'That handle could not be looked up just now. Try again, or paste a link that carries the channel id.' };
+    }
+    if (!res.ok) return { error: 'YouTube answered HTTP ' + res.status + ' for that handle.' };
+    const html = await res.text();
+    const found = /"channelId":"(UC[A-Za-z0-9_-]{20,24})"/.exec(html)
+      || /channel_id=(UC[A-Za-z0-9_-]{20,24})/.exec(html);
+    return found ? { id: found[1], name: '@' + handle[1] } : { error: 'That page did not name a channel id, so nothing was added.' };
+  }
 
   // The newest daily copy, read and cleaned the same way the library itself is. A name means there
   // is a copy to offer; when there is none, or the newest one cannot be read, only the reason the
@@ -130,6 +228,7 @@ export function createApp({
   let checking = null;
   const progressSinks = new Set();
   function refreshOnce(channels) {
+    const ids = new Set(channels.map(c => c.id));
     if (!checking) {
       checking = Promise.resolve()
         .then(() => fetchAll(channels, {
@@ -142,10 +241,22 @@ export function createApp({
           // Re-read the store: a watched mark or a roster edit may have landed while the feeds
           // were out, and saving the pre-fetch copy would quietly undo it.
           const { data } = current();
+          const at = new Date().toISOString();
+          // The feed names its channel too, so a rename on YouTube reaches the roster without
+          // another import.
+          for (const feed of result.feeds) {
+            const channel = data.channels.find(c => c.id === feed.ch);
+            if (channel && feed.title && channel.name !== feed.title) channel.name = feed.title;
+          }
+          const missed = missedBeyond(data.videos, result.feeds);
           const merged = mergeVideos(data.videos, result.videos);
           data.videos = merged.videos;
-          data.meta.feedErrors = result.errors;
-          data.meta.lastChecked = new Date().toISOString();
+          // Errors and gaps belong to the channels they came from: checking three channels must
+          // not erase what the last check learned about the rest.
+          data.meta.feedErrors = (data.meta.feedErrors || []).filter(e => !ids.has(e.ch)).concat(result.errors);
+          data.meta.missed = (data.meta.missed || []).filter(m => !ids.has(m.ch))
+            .concat(missed.map(ch => ({ ch, at })));
+          data.meta.lastChecked = at;
           saveStore(dataDir, data);
           return {
             data,
@@ -153,7 +264,8 @@ export function createApp({
               checked: channels.length - new Set(result.errors.map(e => e.ch)).size,
               added: merged.added,
               errors: result.errors,
-              lastChecked: data.meta.lastChecked
+              missed: missed.length,
+              lastChecked: at
             }
           };
         })
@@ -222,8 +334,15 @@ export function createApp({
     res.on('error', () => { /* the client went away; nothing to answer */ });
 
     try {
+      // Before anything is read or served: does this request arrive under a name we answer to?
+      if (!answeringTo.has(hostNameOf(req.headers.host))) {
+        json(res, 403, {
+          error: 'This server answers only to the names it was started with. Open it by one of those.'
+        });
+        return;
+      }
       if (!route.startsWith('/api/')) { serveStatic(req, res, url); return; }
-      if (req.method === 'POST') requireJson(req);
+      if (req.method === 'POST') { requireJson(req); requireOwnOrigin(req); }
 
       // ---- reading state ----
       if (route === '/api/state' && req.method === 'GET') {
@@ -249,16 +368,21 @@ export function createApp({
       // The same run answers either way: one JSON answer, or lines a page can watch if it asks
       // for them. It is still one request, sent once.
       if (route === '/api/refresh' && req.method === 'POST') {
+        // An optional list asks for those channels only: the second try at the ones that failed.
+        const body = await readJson(req);
+        const wanted = Array.isArray(body.only) ? new Set(body.only) : null;
         const { data } = current();
-        if (!data.channels.length) {
-          json(res, 200, { data, report: { checked: 0, added: 0, errors: [], lastChecked: data.meta.lastChecked } });
+        const channels = data.channels.filter(channel =>
+          !snoozed(channel) && (!wanted || wanted.has(channel.id)));
+        if (!channels.length) {
+          json(res, 200, { data, report: { checked: 0, added: 0, errors: [], missed: 0, lastChecked: data.meta.lastChecked } });
           return;
         }
         if (String(req.headers.accept || '').includes('application/x-ndjson')) {
-          await streamRefresh(res, data.channels);
+          await streamRefresh(res, channels);
           return;
         }
-        json(res, 200, await refreshOnce(data.channels));
+        json(res, 200, await refreshOnce(channels));
         return;
       }
 
@@ -285,7 +409,12 @@ export function createApp({
           return;
         }
         const { data } = current();
-        data.channels = parsed.channels;
+        // Importing replaces the roster. A channel that is still listed keeps the snooze it had;
+        // one that is not listed is gone, and its videos stay in All under "Removed channel".
+        data.channels = parsed.channels.map(c => {
+          const prior = data.channels.find(x => x.id === c.id);
+          return Object.assign({}, c, { snoozedUntil: prior ? prior.snoozedUntil : '' });
+        });
         saveStore(dataDir, data);
         json(res, 200, {
           data,
@@ -294,10 +423,66 @@ export function createApp({
         return;
       }
 
+      // Removing a channel leaves its videos in All, where they are labelled as coming from a
+      // channel that is no longer on the roster rather than losing their name to nothing.
       if (route === '/api/channels/remove' && req.method === 'POST') {
         const body = await readJson(req);
         const { data } = current();
+        const channel = data.channels.find(c => c.id === body.id);
+        if (!channel) { json(res, 404, { error: 'No such channel in the roster.' }); return; }
         data.channels = data.channels.filter(c => c.id !== body.id);
+        saveStore(dataDir, data);
+        json(res, 200, { data });
+        return;
+      }
+
+      // One channel by its own address: a /channel/ link, an @handle, or a channel id on its own.
+      if (route === '/api/channels/add' && req.method === 'POST') {
+        const body = await readJson(req);
+        if (typeof body.text !== 'string' || !body.text.trim()) {
+          json(res, 400, { error: 'Paste a channel address first.' });
+          return;
+        }
+        const found = await channelFrom(body.text);
+        if (!found) {
+          json(res, 400, {
+            error: 'That is not a channel address. Paste a youtube.com/channel/UC\u2026 link, or one that names the @handle.'
+          });
+          return;
+        }
+        if (found.error) { json(res, 400, { error: found.error }); return; }
+        const { data } = current();
+        const already = data.channels.find(c => c.id === found.id);
+        if (already) {
+          already.snoozedUntil = '';
+          saveStore(dataDir, data);
+          json(res, 200, { data, report: { added: 0, name: already.name } });
+          return;
+        }
+        const channel = {
+          id: found.id,
+          name: found.name || found.id,
+          handle: found.name && found.name.startsWith('@') ? found.name : '',
+          snoozedUntil: ''
+        };
+        data.channels.push(channel);
+        data.channels.sort((a, b) => a.name.localeCompare(b.name));
+        saveStore(dataDir, data);
+        json(res, 200, { data, report: { added: 1, name: channel.name } });
+        return;
+      }
+
+      // Snoozing leaves the channel in the roster and its videos where they are, and keeps it out
+      // of every check until the day passes. No days means wake it.
+      if (route === '/api/channels/snooze' && req.method === 'POST') {
+        const body = await readJson(req);
+        const { data } = current();
+        const channel = data.channels.find(c => c.id === body.id);
+        if (!channel) { json(res, 404, { error: 'No such channel in the roster.' }); return; }
+        const days = Number(body.days);
+        channel.snoozedUntil = Number.isFinite(days) && days > 0
+          ? new Date(Date.now() + Math.min(365, days) * 864e5).toISOString()
+          : '';
         saveStore(dataDir, data);
         json(res, 200, { data });
         return;
@@ -310,9 +495,11 @@ export function createApp({
         const video = data.videos.find(v => v.id === body.id);
         if (!video) { json(res, 404, { error: 'No such video in the store.' }); return; }
         video.watched = body.watched !== false;
+        // The day it was marked, so a mark is not just a yes with no history behind it.
+        video.watchedAt = video.watched ? new Date().toISOString() : '';
         // A video that is marked watched starts at the beginning next time: a bookmark on it would
         // only drag you back into something you said you had finished.
-        if (video.watched) video.resume = 0;
+        if (video.watched) { video.resume = 0; forgetPosition(dataDir, video.id); }
         saveStore(dataDir, data);
         json(res, 200, { data });
         return;
@@ -326,8 +513,48 @@ export function createApp({
           return;
         }
         const ids = Array.isArray(body.ids) ? new Set(body.ids) : null;
+        const at = new Date().toISOString();
+        const changed = [];
+        const dropped = [];
         for (const video of data.videos) {
-          if (!ids || ids.has(video.id)) { video.watched = true; video.resume = 0; }
+          if (ids && !ids.has(video.id)) continue;
+          // What it was before, so the same press can be taken back. One already watched is left
+          // out: there is nothing to undo on it.
+          if (!video.watched) {
+            changed.push({ id: video.id, watched: false, watchedAt: video.watchedAt || '', resume: video.resume || 0 });
+          }
+          if (video.resume) dropped.push(video.id);
+          video.watched = true;
+          video.watchedAt = at;
+          video.resume = 0;
+        }
+        forgetPositions(dataDir, dropped);
+        saveStore(dataDir, data);
+        json(res, 200, { data, changed });
+        return;
+      }
+
+      // The one press that can hide a whole screen is the one press worth taking back.
+      if (route === '/api/watched-restore' && req.method === 'POST') {
+        const body = await readJson(req);
+        if (!Array.isArray(body.marks)) {
+          json(res, 400, { error: 'Send the marks to put back as a list.' });
+          return;
+        }
+        const { data } = current();
+        for (const mark of body.marks) {
+          if (!mark || typeof mark.id !== 'string') continue;
+          const video = data.videos.find(v => v.id === mark.id);
+          if (!video) continue;
+          video.watched = mark.watched === true;
+          video.watchedAt = video.watched && typeof mark.watchedAt === 'string'
+            && !Number.isNaN(Date.parse(mark.watchedAt))
+            ? new Date(mark.watchedAt).toISOString()
+            : '';
+          video.resume = Number.isFinite(mark.resume) && mark.resume > 0
+            ? Math.min(86400, Math.round(mark.resume))
+            : 0;
+          if (video.resume) savePosition(dataDir, video.id, video.resume);
         }
         saveStore(dataDir, data);
         json(res, 200, { data });
@@ -361,9 +588,9 @@ export function createApp({
         const { data } = current();
         const video = data.videos.find(v => v.id === body.id);
         if (!video) { json(res, 404, { error: 'No such video in the store.' }); return; }
-        video.resume = Math.max(0, Math.min(86400, Math.round(seconds)));
-        saveStore(dataDir, data);
-        json(res, 200, { resume: video.resume });
+        // The playhead goes to its own small file. The library is not rewritten for a bookmark.
+        savePosition(dataDir, video.id, seconds);
+        json(res, 200, { resume: Math.max(0, Math.min(86400, Math.round(seconds))) });
         return;
       }
 
@@ -423,6 +650,8 @@ export function createApp({
       if (route === '/api/reset' && req.method === 'POST') {
         const data = emptyState();
         saveStore(dataDir, data);
+        // A fresh library keeps no bookmarks from the one that was erased.
+        clearPositions(dataDir);
         json(res, 200, { data });
         return;
       }
@@ -445,7 +674,7 @@ export function createApp({
             return;
           }
           pending = Promise.resolve()
-            .then(() => stream(id))
+            .then(() => stream(id, { quality: current().data.settings.localQuality }))
             .catch(error => ({ error: String((error && error.message) || error), code: 'failed' }))
             .finally(() => { streams.delete(id); });
           streams.set(id, pending);
