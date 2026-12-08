@@ -1,0 +1,453 @@
+    if (state.open === id && state.player) state.player.setWatched(watched);
+    else render();
+    updateChrome();
+    toast(watched ? 'Marked watched' : 'Marked unwatched');
+  } catch (error) { toast(error.message); }
+}
+
+async function markSaved(id, saved) {
+  try {
+    const res = await api('/api/saved', { method: 'POST', body: { id, saved } });
+    state.data = res.data;
+    // Like a watched mark: an open player keeps playing and only its own buttons flip.
+    if (state.open === id && state.player) { state.player.setSaved(saved); renderDock(); }
+    else render();
+    toast(saved ? 'Saved \u00b7 it is in the Saved screen' : 'Removed from saved');
+  } catch (error) { toast(error.message); }
+}
+
+// A bookmark, not a mark: kept here at once, so a re-render reopens where you were, and sent to
+// the library once the playhead settles — one small write, not a stream of them.
+let resumeTimer = null;
+function saveResume(id, seconds) {
+  const video = state.data.videos.find(v => v.id === id);
+  if (!video) return;
+  const value = Math.max(0, Math.round(Number(seconds) || 0));
+  if ((video.resume || 0) === value) return;
+  video.resume = value;
+  clearTimeout(resumeTimer);
+  resumeTimer = setTimeout(() => {
+    api('/api/position', { method: 'POST', body: { id, seconds: value } })
+      .catch(() => { /* a bookmark that cannot be saved is not worth a toast */ });
+  }, 500);
+}
+
+// A channel by its address rather than by a file. The server resolves it; the next check gives it
+// the name its feed carries.
+async function addChannelFrom(text) {
+  try {
+    const res = await api('/api/channels/add', { method: 'POST', body: { text } });
+    state.data = res.data;
+    state.error = '';
+    render();
+    toast(res.report.added
+      ? 'Added ' + res.report.name
+      : res.report.name + ' is already on the roster');
+  } catch (error) { toast(error.message); }
+}
+
+async function saveSettings(patch) {
+  try {
+    const res = await api('/api/settings', { method: 'POST', body: patch });
+    state.data = res.data;
+    render();
+  } catch (error) { toast(error.message); }
+}
+
+async function check(only) {
+  if (state.checking || !state.data.channels.length) return;
+  state.checking = true;
+  state.progress = { done: 0, total: only ? only.length : state.data.channels.length };
+  state.error = '';
+  render();
+  try {
+    const res = await apiStream('/api/refresh', progress => {
+      state.progress = progress;
+      paintProgress();
+    }, only ? { only } : {});
+    state.data = res.data;
+    const failed = res.report.errors.length;
+    if (res.report.added) toast(res.report.added + ' new video' + (res.report.added === 1 ? '' : 's'));
+    else if (failed) toast(failed + ' of ' + state.data.channels.length + ' channels could not be checked');
+    else toast('Nothing new');
+  } catch (error) {
+    state.error = error.message;
+    toast(error.message);
+  }
+  state.checking = false;
+  render();
+}
+
+async function importRoster(file) {
+  try {
+    const text = await file.text();
+    const res = await api('/api/roster', { method: 'POST', body: { text, filename: file.name } });
+    state.data = res.data;
+    state.open = null;
+    state.error = '';
+    state.notice = 'Imported ' + res.report.channels + ' channels' +
+      (res.report.skipped ? '; ' + res.report.skipped + ' rows had no channel id and were skipped.' : '.');
+    render();
+    toast('Imported ' + res.report.channels + ' channels');
+    if (state.data.settings.refreshOnOpen) check();
+  } catch (error) {
+    state.error = error.message;
+    toast(error.message);
+    render();
+  }
+}
+
+async function applyRestore() {
+  const pending = state.pendingRestore;
+  if (!pending) return;
+  try {
+    const res = await api('/api/import', { method: 'POST', body: { text: pending.text } });
+    state.data = res.data;
+    state.open = null;
+    state.pendingRestore = null;
+    state.notice = 'Restored ' + res.data.channels.length + ' channels and ' + res.data.videos.length + ' videos.';
+    state.error = '';
+    render();
+    toast('Backup restored');
+  } catch (error) {
+    state.error = error.message;
+    toast(error.message);
+    render();
+  }
+}
+
+async function applySnapshot() {
+  try {
+    const res = await api('/api/snapshots/restore', { method: 'POST' });
+    state.data = res.data;
+    state.open = null;
+    state.pendingSnapshot = false;
+    state.notice = 'Brought back the copy from the start of ' + snapshotDay(res.restoredFrom) + '.';
+    state.error = '';
+    render();
+    toast('The day\u2019s copy is back');
+  } catch (error) { toast(error.message); }
+}
+
+async function applyReset() {
+  try {
+    const res = await api('/api/reset', { method: 'POST' });
+    state.data = res.data;
+    state.open = null;
+    state.pendingReset = false;
+    state.pendingRestore = null;
+    state.notice = '';
+    state.error = '';
+    state.tab = 'new';
+    render();
+    toast('Everything erased');
+  } catch (error) { toast(error.message); }
+}
+
+// ---------- events ----------
+document.addEventListener('click', event => {
+  const tab = event.target.closest('[data-tab]');
+  if (tab) { switchTab(tab.dataset.tab); return; }
+
+  const saveButton = event.target.closest('[data-save]');
+  if (saveButton) {
+    markSaved(saveButton.dataset.save, saveButton.getAttribute('aria-pressed') !== 'true');
+    return;
+  }
+
+  const row = event.target.closest('[data-open]');
+  if (row) {
+    const id = row.dataset.open;
+    state.open = state.open === id ? null : id;
+    if (state.open) markBack();
+    render();
+    return;
+  }
+
+  const showPlaying = event.target.closest('[data-dock-show]');
+  if (showPlaying) { scrollToCard(state.open); return; }
+
+  const closePlayer = event.target.closest('[data-close-player]');
+  if (closePlayer) { state.open = null; render(); return; }
+
+  const markall = event.target.closest('[data-markall]');
+  if (markall) {
+    const ids = newestPerChannel().filter(v => !(state.data.settings.hideWatched && v.watched)).map(v => v.id);
+    api('/api/watched-all', { method: 'POST', body: { ids } })
+      .then(res => {
+        state.data = res.data;
+        state.open = null;
+        render();
+        const marks = res.changed || [];
+        // One press can empty the screen when watched videos are hidden, so the press that did it
+        // is the one that offers to take it back.
+        toast('Marked ' + marks.length + ' watched', marks.length
+          ? { label: 'Undo', run: () => undoWatched(marks) }
+          : null);
+      })
+      .catch(error => toast(error.message));
+    return;
+  }
+
+  const toastButton = event.target.closest('[data-toast-act]');
+  if (toastButton) {
+    const action = toastAction;
+    toastAction = null;
+    $('#toast').classList.remove('show');
+    if (action) action.run();
+    return;
+  }
+
+  const openSheet = event.target.closest('[data-sheet]');
+  if (openSheet) { setSheet(true); return; }
+
+  const closeSheet = event.target.closest('[data-sheet-close]');
+  if (closeSheet) { setSheet(false); return; }
+
+  const pick = event.target.closest('[data-ch]');
+  if (pick) {
+    state.ch = pick.dataset.ch || null;
+    state.showCount = 120;
+    setSheet(false);
+    return;
+  }
+
+  const flag = event.target.closest('[data-flag]');
+  if (flag) {
+    const key = flag.dataset.flag;
+    if (key === 'unwatchedOnly' || key === 'oldestFirst') state[key] = !state[key];
+    state.showCount = 120;
+    render();
+    return;
+  }
+
+  const more = event.target.closest('[data-more]');
+  if (more) { state.showCount += 120; render(); return; }
+
+  const snooze = event.target.closest('[data-snooze]');
+  if (snooze) {
+    const days = Number(snooze.dataset.days) || 0;
+    api('/api/channels/snooze', { method: 'POST', body: { id: snooze.dataset.snooze, days } })
+      .then(res => {
+        state.data = res.data;
+        render();
+        toast(days ? 'Snoozed for ' + days + ' days \u00b7 every check skips it' : 'Awake again');
+      })
+      .catch(error => toast(error.message));
+    return;
+  }
+
+  const addChannel = event.target.closest('[data-add-channel]');
+  if (addChannel) {
+    const input = $('#channel-add');
+    const text = input ? input.value.trim() : '';
+    if (!text) { toast('Paste a channel link first'); return; }
+    addChannelFrom(text);
+    return;
+  }
+
+  const quality = event.target.closest('[data-quality]');
+  if (quality) { saveSettings({ localQuality: Number(quality.dataset.quality) }); return; }
+
+  const retryFailed = event.target.closest('[data-retry-failed]');
+  if (retryFailed) {
+    const ids = failures().map(f => f.ch);
+    if (!ids.length) { toast('Nothing to try again'); return; }
+    switchTab('new');
+    check(ids);
+    return;
+  }
+
+  const clear = event.target.closest('[data-clear]');
+  if (clear) {
+    state.q = '';
+    // Saved carries no channel filter, so clearing its search must leave Everything's alone.
+    if (clear.dataset.clear !== 'search') {
+      state.ch = null;
+      // The two switches are filters too: "Clear filters" has to clear them or it lies.
+      state.unwatchedOnly = false;
+      state.oldestFirst = false;
+      state.showCount = 120;
+    }
+    render();
+    return;
+  }
+
+  const goto = event.target.closest('[data-goto]');
+  if (goto) { switchTab(goto.dataset.goto); return; }
+
+  const toggle = event.target.closest('[data-set]');
+  if (toggle) {
+    const key = toggle.dataset.set;
+    saveSettings({ [key]: !state.data.settings[key] });
+    return;
+  }
+
+  const source = event.target.closest('[data-source]');
+  if (source) { saveSettings({ player: source.dataset.source }); return; }
+
+  const importButton = event.target.closest('[data-import]');
+  if (importButton) { const input = $('#roster-file'); if (input) input.click(); return; }
+
+  const exportButton = event.target.closest('[data-export]');
+  if (exportButton) { window.location.href = '/api/export'; return; }
+
+  const snapshotButton = event.target.closest('[data-snapshot-restore]');
+  if (snapshotButton) {
+    state.pendingSnapshot = true;
+    state.pendingRestore = null;
+    state.pendingReset = false;
+    render();
+    return;
+  }
+
+  const applySnapshotButton = event.target.closest('[data-apply-snapshot]');
+  if (applySnapshotButton) { applySnapshot(); return; }
+
+  const cancelSnapshot = event.target.closest('[data-cancel-snapshot]');
+  if (cancelSnapshot) { state.pendingSnapshot = false; render(); return; }
+
+  const restoreButton = event.target.closest('[data-restore]');
+  if (restoreButton) { const input = $('#restore-file'); if (input) input.click(); return; }
+
+  const applyRestoreButton = event.target.closest('[data-apply-restore]');
+  if (applyRestoreButton) { applyRestore(); return; }
+
+  const cancelRestore = event.target.closest('[data-cancel-restore]');
+  if (cancelRestore) { state.pendingRestore = null; state.notice = 'Restore cancelled \u2014 nothing changed.'; render(); return; }
+
+  const reset = event.target.closest('[data-reset]');
+  if (reset) {
+    state.pendingReset = true;
+    state.pendingRestore = null;
+    state.pendingSnapshot = false;
+    render();
+    return;
+  }
+
+  const applyResetButton = event.target.closest('[data-apply-reset]');
+  if (applyResetButton) { applyReset(); return; }
+
+  const cancelReset = event.target.closest('[data-cancel-reset]');
+  if (cancelReset) { state.pendingReset = false; render(); return; }
+
+  const remove = event.target.closest('[data-remove]');
+  if (remove) {
+    api('/api/channels/remove', { method: 'POST', body: { id: remove.dataset.remove } })
+      .then(res => {
+        state.data = res.data;
+        if (state.ch === remove.dataset.remove) state.ch = null;
+        state.open = null;
+        render();
+        toast('Channel removed');
+      })
+      .catch(error => toast(error.message));
+  }
+});
+
+document.addEventListener('input', event => {
+  const id = event.target.id;
+  if (id !== 'search' && id !== 'sheet-search') return;
+  if (id === 'search') { state.q = event.target.value; state.showCount = 120; }
+  else state.sheetQ = event.target.value;
+  // The view is rebuilt on every keystroke, so the caret is put back by hand.
+  const position = event.target.selectionStart;
+  render();
+  const again = $('#' + id);
+  if (again) { again.focus(); again.setSelectionRange(position, position); }
+});
+
+document.addEventListener('change', async event => {
+  if (event.target.id === 'piped-api') {
+    const value = event.target.value.trim();
+    if (value && /^[a-z0-9.-]{3,253}$/i.test(value)) saveSettings({ pipedApi: value });
+    else if (value) toast('That does not look like a host name');
+    return;
+  }
+
+  if (event.target.id === 'roster-file') {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (file) importRoster(file);
+    return;
+  }
+
+  if (event.target.id === 'restore-file') {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let parsed;
+      try { parsed = JSON.parse(text); } catch { throw new Error('That file is not valid JSON, so it is not a YoutubeCurator backup.'); }
+      // Whether the file really is a backup is the server's call; this only needs enough to say
+      // what a restore would replace.
+      if (!parsed || !parsed.data || !Array.isArray(parsed.data.channels) || !Array.isArray(parsed.data.videos)) {
+        throw new Error('That backup carries no library to restore.');
+      }
+      state.pendingRestore = {
+        text,
+        channels: parsed.data.channels.length,
+        videos: parsed.data.videos.length,
+        exportedAt: typeof parsed.exportedAt === 'string' ? Date.parse(parsed.exportedAt) : 0
+      };
+      state.pendingSnapshot = false;
+      state.error = '';
+      state.notice = '';
+      render();
+    } catch (error) {
+      state.pendingRestore = null;
+      state.error = error.message;
+      render();
+      toast(error.message);
+    }
+  }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    // Escape steps back one layer and never further: the channel list, then the video, then a
+    // search, then Settings. Being on a phone with no Escape key costs nothing here.
+    if (state.sheet) { setSheet(false); return; }
+    if (state.open) { state.open = null; render(); return; }
+    if (state.q) { state.q = ''; render(); return; }
+    if (state.tab === 'settings') switchTab(state.prevTab);
+    return;
+  }
+  // The three screens announce themselves as tabs, so the arrow keys move between them, all the
+  // way round: left from New lands on Saved instead of stopping at the first screen.
+  const tab = event.target.closest && event.target.closest('[role="tab"]');
+  if (!tab || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+  const tabs = Array.from(document.querySelectorAll('.tabs [role="tab"]'));
+  const step = event.key === 'ArrowRight' ? 1 : -1;
+  const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+  if (!next) return;
+  event.preventDefault();
+  switchTab(next.dataset.tab);
+  next.focus();
+});
+
+// ---------- boot ----------
+(async function boot() {
+  // A reload leaves the marker of whatever was open, with nothing open behind it. Drop the flag
+  // without taking the entry back: only a close the reader can see should move them.
+  if (history.state && history.state.back) history.replaceState(null, '');
+  // A poster that does not load leaves the channel's own colour and initial behind it, rather
+  // than a broken-image glyph at 16:9.
+  $('#view').addEventListener('error', event => {
+    if (event.target && event.target.tagName === 'IMG') event.target.remove();
+  }, true);
+  try {
+    const res = await api('/api/state');
+    state.data = res.data;
+    state.meta = res.meta;
+    // A library read from its old name, or a file set aside, is said out loud as well as kept in
+    // Settings: nobody should have to go looking for why the library is not what they left.
+    if (res.meta.storeError) { state.error = res.meta.storeError; toast(res.meta.storeError); }
+    render();
+    if (state.data.settings.refreshOnOpen && state.data.channels.length) check();
+  } catch (error) {
+    state.error = error.message;
+    $('#view').innerHTML = '<div class="empty"><h3>YoutubeCurator could not start</h3><p>' + esc(error.message) + '</p></div>';
+  }
+})();
