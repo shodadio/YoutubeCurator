@@ -1,0 +1,60 @@
+name: weekly-digest
+
+# Monday morning in the UK. 07:00 UTC is 08:00 in summer and 07:00 in winter, so it lands before
+# the day starts either way.
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Every digest is kept, so the job works on the branch that holds them rather than on main.
+      # The first run creates that branch from main.
+      - name: Check out the digests branch
+        run: |
+          if git ls-remote --exit-code --heads origin digests > /dev/null; then
+            git fetch --quiet origin digests
+            git switch --quiet -c digests FETCH_HEAD
+          else
+            git switch --quiet -c digests
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Write this week's digest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/weekly-digest.mjs
+
+      # Nothing is committed on a week with nothing to say beyond the empty digest, and the file is
+      # dated, so an older digest is never overwritten.
+      - name: Keep it
+        run: |
+          set -eu
+          git add digests
+          if git diff --cached --quiet; then
+            echo "No new digest to keep."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "digests: week of $(TZ=Europe/London date +%Y-%m-%d)"
+          git push origin digests
