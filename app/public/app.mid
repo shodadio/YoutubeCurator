@@ -293,8 +293,3 @@ async function saveWatched(id, watched) {
     const res = await api('/api/watched', { method: 'POST', body: { id, watched } });
     state.data = res.data;
     // In place of a re-render: the player you are in keeps playing and only its button flips.
-    if (state.open === id && state.player) state.player.setWatched(watched);
-    else render();
-    updateChrome();
-    toast(watched ? 'Marked watched' : 'Marked unwatched');
-  } catch (error) { toast(error.message); }
