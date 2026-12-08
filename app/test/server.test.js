@@ -208,7 +208,7 @@ test('a POST without the JSON content type is refused, so another site cannot re
 
 // A request must arrive under a name the server was told to answer to. Another site can point a
 // hostname it controls at this machine; without the check, the library is that site's to read.
-function request(base, route, { method = 'GET', headers = {} } = {}) {
+function request(base, route, { method = 'GET', headers = {}, body = '' } = {}) {
   const url = new URL(base + route);
   return new Promise((resolve, reject) => {
     const req = http.request({
@@ -226,6 +226,7 @@ function request(base, route, { method = 'GET', headers = {} } = {}) {
       }));
     });
     req.on('error', reject);
+    if (body) req.write(body);
     req.end();
   });
 }
@@ -280,6 +281,43 @@ test('a write from another site is refused, and changes nothing', async t => {
 
   const state = await (await fetch(base + '/api/state')).json();
   assert.equal(state.data.channels.length, 2, 'the library is untouched');
+});
+
+// Behind a proxy the server is addressed by a name the page was never served under, so Origin
+// and Host disagree while the request is still the page's own. The browser's own
+// sec-fetch-site answer is what vouches for it, and a client that is not a browser had no one
+// to fool by writing it by hand.
+test('a same-origin write is taken even when the proxy renamed the host', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const port = new URL(base).port;
+
+  const proxied = await request(base, '/api/settings', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      host: 'internal-gateway:' + port,
+      origin: 'https://youtubecurator.example',
+      'sec-fetch-site': 'same-origin'
+    },
+    body: JSON.stringify({ autoRoll: true })
+  });
+  assert.equal(proxied.status, 200);
+
+  // The same disagreement without the browser's word for it is still refused.
+  const unwitnessed = await request(base, '/api/settings', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      host: 'internal-gateway:' + port,
+      origin: 'https://reader.example'
+    },
+    body: JSON.stringify({ autoRoll: false })
+  });
+  assert.equal(unwitnessed.status, 403);
+
+  const state = await (await fetch(base + '/api/state')).json();
+  assert.equal(state.data.settings.autoRoll, true, 'the proxied write landed');
 });
 
 test('a write from the app itself still lands', async t => {

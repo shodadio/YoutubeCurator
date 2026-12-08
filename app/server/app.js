@@ -149,9 +149,13 @@ function requireOwnOrigin(req) {
   let said;
   try { said = new URL(String(origin)); } catch { said = null; }
   const host = String(req.headers.host || '').trim().toLowerCase();
-  if (!said || said.host.toLowerCase() !== host) {
-    throw Object.assign(new Error(from), { status: 403 });
-  }
+  if (said && said.host.toLowerCase() === host) return;
+  // Behind a proxy the server can be addressed by a name the page was never served under, so
+  // Origin and Host disagree while the request is still the page's own. The browser already
+  // answered sec-fetch-site: same-origin above, and it cannot be made to lie about that; a
+  // client that is not a browser has to write that header by hand, and had no one to fool.
+  if (site === 'same-origin') return;
+  throw Object.assign(new Error(from), { status: 403 });
 }
 
 export function createApp({
