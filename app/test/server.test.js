@@ -288,7 +288,10 @@ test('a write from another site is refused, and changes nothing', async t => {
 // sec-fetch-site answer is what vouches for it, and a client that is not a browser had no one
 // to fool by writing it by hand.
 test('a same-origin write is taken even when the proxy renamed the host', async t => {
-  const { base } = await start(t);
+  // A server behind a proxy is started with a lone `*` for its hosts — the Dockerfile does that —
+  // because the proxy answers under a name the build cannot know. Without it the host check refuses
+  // the request before the origin check this test is about is ever reached.
+  const { base } = await start(t, { hosts: ['*'] });
   await post(base, '/api/roster', { text: CSV });
   const port = new URL(base).port;
 
