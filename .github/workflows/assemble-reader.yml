@@ -33,7 +33,6 @@ jobs:
           bytes=$(wc -c < app/public/app.js)
           lines=$(wc -l < app/public/app.js)
           blob=$(git hash-object app/public/app.js)
-          git commit -m 'feat: the reader script, joined' -m "bytes: $bytes
-lines: $lines
-blob: $blob"
+          echo "joined: $bytes bytes, $lines lines, blob $blob"
+          git commit -m "feat: the reader script, joined (bytes $bytes, lines $lines, blob $blob)"
           git push origin HEAD:feat/reader-follow-ups
