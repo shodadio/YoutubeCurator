@@ -171,13 +171,41 @@ function scrollToCard(id) {
 function switchTab(name) {
   if (name === state.tab) { setSheet(false); return; }
   // Settings is a screen you visit, not one you live in: Escape puts you back where you were.
-  if (name === 'settings') state.prevTab = state.tab;
+  if (name === 'settings') { state.prevTab = state.tab; markBack(); }
   state.tab = name;
   state.open = null;
   state.q = '';
   setSheet(false);
   window.scrollTo(0, 0);
 }
+
+// ---------- going back ----------
+// A phone's Back gesture is navigation too, so it closes what is open rather than leaving the app:
+// the channel list, then the video, then Settings. One marker entry stands in front of the app
+// while any of those is open, and is put back after each step if another one is still open.
+let ignoredBack = 0;
+
+const topLayer = () => (state.sheet ? 'sheet' : state.open ? 'player' : state.tab === 'settings' ? 'settings' : '');
+const marked = () => Boolean(history.state && history.state.back);
+
+// A close from a button, a tap or Escape takes the marker back with it, so no Back press is left
+// lying in wait for something already shut.
+function markBack() { if (!marked()) history.pushState({ back: true }, ''); }
+function unmarkBack() { if (!marked()) return; ignoredBack += 1; history.back(); }
+
+function closeTop() {
+  if (state.sheet) { setSheet(false); return; }
+  if (state.open) { state.open = null; render(); return; }
+  if (state.tab === 'settings') switchTab(state.prevTab);
+}
+
+window.addEventListener('popstate', () => {
+  if (ignoredBack > 0) { ignoredBack -= 1; return; }
+  if (!topLayer()) return;
+  closeTop();
+  // Something is still open underneath: mark again, so the next Back closes that and not the app.
+  if (topLayer()) markBack();
+});
 
 // ---------- New ----------
 function screenNew() {
@@ -379,7 +407,7 @@ function setSheet(open) {
   state.sheetQ = '';
   render();
   // The box is the reason the sheet exists, so it is ready to type in.
-  if (open) { const box = $('#sheet-search'); if (box) box.focus(); }
+  if (open) { markBack(); const box = $('#sheet-search'); if (box) box.focus(); }
 }
 
 // ---------- Settings ----------
@@ -616,6 +644,9 @@ function render() {
 
   mountSlot();
   renderDock();
+
+  // Whatever closed the last layer, its marker goes with it.
+  if (!topLayer()) unmarkBack();
 }
 
 function mountSlot() {
@@ -664,6 +695,7 @@ function mountSlot() {
       if (switched) { state.tab = 'all'; state.q = ''; state.ch = null; }
       state.playNext = true;
       state.open = nextId;
+      markBack();
       render();
       scrollToCard(nextId);
       // The list changed on its own, so say why: a silent jump to another screen reads as a bug.
@@ -840,6 +872,7 @@ document.addEventListener('click', event => {
   if (row) {
     const id = row.dataset.open;
     state.open = state.open === id ? null : id;
+    if (state.open) markBack();
     render();
     return;
   }
