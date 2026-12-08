@@ -93,3 +93,21 @@ test('copies kept under the old name are found and offered back', t => {
   assert.equal(newestSnapshot(dir).name, 'quiet-2026-11-09.json');
   assert.equal(fs.existsSync(older), false, 'the folder moved to its new name');
 });
+
+// A folder that cannot be renamed still holds the copies: they are read where they are instead of
+// reported as missing, and the reason travels with them so Settings can say why.
+test('copies that cannot be moved are still found, and say why', t => {
+  const dir = tempDir(t);
+  const older = path.join(dir, 'quiet-backups');
+  fs.mkdirSync(older, { recursive: true });
+  fs.writeFileSync(path.join(older, 'quiet-2026-11-09.json'), '{}');
+  t.mock.method(fs, 'renameSync', () => {
+    throw Object.assign(new Error('EACCES: permission denied, rename'), { code: 'EACCES' });
+  });
+
+  const newest = newestSnapshot(dir);
+  assert.equal(newest.name, 'quiet-2026-11-09.json', 'the copy is offered from where it stayed');
+  assert.match(newest.notice, /could not be moved/);
+  assert.match(newest.notice, /permission denied/);
+  assert.equal(fs.existsSync(older), true, 'and the folder is left where it was');
+});

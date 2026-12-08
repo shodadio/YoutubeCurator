@@ -414,3 +414,24 @@ test('the day\u2019s copy is offered in settings and can be put back', async t =
   assert.equal(back.data.channels.length, 2, 'the roster from the start of the day is back');
   assert.match(back.restoredFrom, /^youtubecurator-\d{4}-\d{2}-\d{2}\.json$/);
 });
+
+// A folder left under the old name must not read as "no copy": the copy is offered, and Settings
+// says why the folder stayed where it was.
+test('a daily copy that cannot be moved is still offered, and says why', async t => {
+  const { base, dataDir } = await start(t);
+  const older = path.join(dataDir, 'quiet-backups');
+  fs.mkdirSync(older, { recursive: true });
+  fs.writeFileSync(path.join(older, 'quiet-2026-11-09.json'), JSON.stringify({
+    channels: [{ id: A, name: 'Kept Channel' }], videos: []
+  }));
+  t.mock.method(fs, 'renameSync', () => {
+    throw Object.assign(new Error('EACCES: permission denied, rename'), { code: 'EACCES' });
+  });
+
+  const state = await (await fetch(base + '/api/state')).json();
+  assert.equal(state.meta.snapshot.name, 'quiet-2026-11-09.json');
+  assert.equal(state.meta.snapshot.channels, 1);
+  assert.match(state.meta.storeError, /could not be moved/);
+  assert.match(state.meta.storeError, /permission denied/);
+  assert.equal(fs.existsSync(older), true, 'the folder is left where it was');
+});

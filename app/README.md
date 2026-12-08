@@ -46,7 +46,8 @@ here rather than merging; a damaged or unknown file is refused.
 
 Before the first change of each day, a copy of the library is kept in
 `data/youtubecurator-backups/`, the last seven days. Settings → Your data puts the newest one
-back.
+back. A folder left under the old `quiet-backups` name is moved into place on the first run; if the
+move is refused, its copies are still offered and Settings says why.
 
 ## Tests
 
