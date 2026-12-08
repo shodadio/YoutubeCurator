@@ -6,7 +6,7 @@ name: assemble-reader
 on:
   push:
     paths:
-      - 'app/test/server.tail'
+      - 'app/test/fix-escapes.mjs'
   workflow_dispatch:
 
 permissions:
@@ -19,11 +19,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: feat/reader-follow-ups
-      - name: Join the parts
+      - name: Repair what the join changed
         run: |
-          { awk 1 app/test/server.head; awk 1 app/test/server.tail; } > app/test/server.test.js
+          node app/test/fix-escapes.mjs
           node --check app/test/server.test.js
-          rm -f app/test/server.head app/test/server.tail
+          git rm -q app/test/fix-escapes.mjs
       - name: Record it
         run: |
           git config user.name 'github-actions[bot]'
@@ -32,6 +32,6 @@ jobs:
           bytes=$(wc -c < app/test/server.test.js)
           lines=$(wc -l < app/test/server.test.js)
           blob=$(git hash-object app/test/server.test.js)
-          echo "joined: $bytes bytes, $lines lines, blob $blob"
-          git commit -m "test: the route suite, joined (bytes $bytes, lines $lines, blob $blob)"
+          echo "repaired: $bytes bytes, $lines lines, blob $blob"
+          git commit -m "test: the route suite, repaired (bytes $bytes, lines $lines, blob $blob)"
           git push origin HEAD:feat/reader-follow-ups
