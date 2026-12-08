@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// The browser files were the one part of the app no check looked at, and every recent defect was
+// there. A syntax check per file is nearly free; importing the two modules that are plain
+// JavaScript checks they still load with nothing to draw into.
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const scripts = fs.readdirSync(PUBLIC).filter(name => name.endsWith('.js')).sort();
+
+test('every script the page is sent parses', () => {
+  assert.ok(scripts.length >= 3, 'the screens, the player and the roll are there');
+  for (const name of scripts) {
+    const result = spawnSync(process.execPath, ['--check', path.join(PUBLIC, name)], { encoding: 'utf8' });
+    assert.equal(result.status, 0, name + ': ' + String(result.stderr || '').split('\n')[0]);
+  }
+});
+
+test('the player and the roll load with no page to draw into', async () => {
+  const player = await import(path.join(PUBLIC, 'player.js'));
+  assert.equal(typeof player.createPlayer, 'function');
+  assert.ok(Array.isArray(player.PIPED_FALLBACK));
+
+  const roll = await import(path.join(PUBLIC, 'roll.js'));
+  assert.equal(typeof roll.rollTarget, 'function');
+});
+
+test('the install manifest names the app and its pictures', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/');
+  for (const icon of manifest.icons) {
+    assert.equal(fs.existsSync(path.join(PUBLIC, icon.src.replace(/^\//, ''))), true, icon.src);
+  }
+  const page = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  assert.match(page, /rel="manifest"/, 'the page points at it');
+});
