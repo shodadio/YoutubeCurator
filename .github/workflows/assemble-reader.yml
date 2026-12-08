@@ -1,0 +1,32 @@
+name: assemble-reader
+
+# Temporary. The reader script is larger than a single write through the API can carry,
+# so it arrives as two halves and is joined here, in the repository, where the whole file
+# is in one place.
+on:
+  push:
+    paths:
+      - 'app/public/app.tail'
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/reader-follow-ups
+      - name: Join the halves
+        run: |
+          cat app/public/app.head app/public/app.tail > app/public/app.js
+          node --check app/public/app.js
+          rm -f app/public/app.head app/public/app.tail
+      - name: Record it
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A app/public/app.js app/public/app.head app/public/app.tail
+          git commit -m 'feat: the reader script, joined'
+          git push origin HEAD:feat/reader-follow-ups
