@@ -16,10 +16,16 @@ export function buildBackup(data, now = new Date()) {
     version: BACKUP_VERSION,
     exportedAt: now.toISOString(),
     data: {
-      channels: data.channels.map(c => ({ id: c.id, name: c.name, handle: c.handle })),
+      channels: data.channels.map(c => ({
+        id: c.id, name: c.name, handle: c.handle,
+        snoozedUntil: typeof c.snoozedUntil === 'string' ? c.snoozedUntil : ''
+      })),
       videos: data.videos.map(v => ({
         id: v.id, ch: v.ch, title: v.title, published: v.published,
         watched: v.watched === true, saved: v.saved === true,
+        // The date is a nicety, not a requirement: a copy from a build that had no date still
+        // restores, and reads as undated.
+        watchedAt: typeof v.watchedAt === 'string' ? v.watchedAt : '',
         resume: Number.isFinite(v.resume) ? v.resume : 0
       })),
       settings: Object.assign({}, data.settings)

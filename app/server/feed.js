@@ -4,6 +4,10 @@ import { decodeEntities } from './common.js';
 
 export const FEED_URL = id => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + encodeURIComponent(id);
 
+// How many entries the feed carries. Getting all of them back is the only sign we can have that
+// it stopped at its edge rather than running out.
+export const FEED_EDGE = 15;
+
 // YouTube titles arrive either entity-escaped or wrapped in CDATA, and a CDATA block must be
 // unwrapped before entries are compared to anything.
 function cleanTitle(raw) {
@@ -17,7 +21,7 @@ export function parseAtom(xml, channelId) {
   const parts = String(xml).split(/<entry>/).slice(1);
   for (const part of parts) {
     const body = part.split('</entry>')[0];
-    const id = /<yt:videoId>([^<\s]+)<\/yt:videoId>/.exec(body);
+    const id = /<yt:videoId>([^<>\s]+)<\/yt:videoId>/.exec(body);
     if (!id) continue;
     const title = /<title>([\s\S]*?)<\/title>/.exec(body);
     const published = /<published>([^<]+)<\/published>/.exec(body);
@@ -32,9 +36,16 @@ export function parseAtom(xml, channelId) {
   return videos;
 }
 
-// One request per channel, nothing in the background. A failure is reported for that channel
-// and the rest of the roster carries on.
-export async function fetchFeed(channelId, { fetchImpl = fetch, timeout = 8000 } = {}) {
+// The feed names the channel as well as the videos, so a rename on YouTube can reach the roster
+// without another import. The channel's title comes before the first entry; an entry's title is
+// never mistaken for it.
+export function parseFeedTitle(xml) {
+  const head = String(xml).split('<entry>')[0];
+  const found = /<title>([\s\S]*?)<\/title>/.exec(head);
+  return found ? cleanTitle(found[1]) : '';
+}
+
+async function ask(channelId, { fetchImpl, timeout }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -42,17 +53,39 @@ export async function fetchFeed(channelId, { fetchImpl = fetch, timeout = 8000 }
       signal: controller.signal,
       headers: { 'user-agent': 'YoutubeCurator/0.1 (personal subscriptions reader)' }
     });
-    if (!res.ok) return { error: 'the feed answered HTTP ' + res.status };
+    // A feed refused by name will be refused again; one that failed on its own side might not.
+    if (!res.ok) {
+      return { error: 'the feed answered HTTP ' + res.status, retry: res.status >= 500 };
+    }
     const xml = await res.text();
     const videos = parseAtom(xml, channelId);
     if (!videos.length) return { error: 'the feed had no entries' };
-    return { videos };
+    const dates = videos.map(v => Date.parse(v.published)).filter(Number.isFinite);
+    return {
+      videos,
+      title: parseFeedTitle(xml),
+      // At the edge means there may be older videos this app will never see.
+      full: videos.length >= FEED_EDGE,
+      oldest: dates.length ? Math.min(...dates) : 0,
+      newest: dates.length ? Math.max(...dates) : 0
+    };
   } catch (error) {
     const aborted = error && error.name === 'AbortError';
-    return { error: aborted ? 'no answer in ' + Math.round(timeout / 1000) + 's' : 'could not be reached' };
+    return {
+      error: aborted ? 'no answer in ' + Math.round(timeout / 1000) + 's' : 'could not be reached',
+      retry: true
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+// One ask, and a second when the first was a timeout or a server error: a single slow moment
+// should not cost a channel its videos until the next check. A refusal by name is not retried.
+export async function fetchFeed(channelId, { fetchImpl = fetch, timeout = 8000 } = {}) {
+  const first = await ask(channelId, { fetchImpl, timeout });
+  if (first.videos || !first.retry) return first;
+  return ask(channelId, { fetchImpl, timeout });
 }
 
 // Six at a time: enough that a hundred channels finish quickly, few enough that it looks like
@@ -61,18 +94,29 @@ export async function fetchAll(channels, options = {}) {
   const { fetchImpl = fetch, timeout = 8000, concurrency = 6, onProgress } = options;
   const results = [];
   const errors = [];
+  const feeds = [];
   let answered = 0;
   for (let i = 0; i < channels.length; i += concurrency) {
     const batch = channels.slice(i, i + concurrency);
     const settled = await Promise.all(batch.map(ch =>
       fetchFeed(ch.id, { fetchImpl, timeout }).then(result => ({ ch, result }))));
     for (const { ch, result } of settled) {
-      if (result.error) errors.push({ ch: ch.id, message: result.error });
-      else results.push(...result.videos);
+      if (result.error) {
+        errors.push({ ch: ch.id, message: result.error });
+      } else {
+        results.push(...result.videos);
+        // What one channel answered, for the caller to read the edge of a feed from.
+        feeds.push({
+          ch: ch.id,
+          title: result.title || '',
+          full: result.full === true,
+          oldest: result.oldest || 0
+        });
+      }
       // One count per channel as it lands, so a page can show how far the check has got.
       answered += 1;
       if (onProgress) onProgress(answered, channels.length);
     }
   }
-  return { videos: results, errors };
+  return { videos: results, errors, feeds };
 }
