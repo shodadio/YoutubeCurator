@@ -31,7 +31,28 @@ export function emptyState() {
   };
 }
 
-export const storePath = dir => path.join(dir, 'quiet.json');
+const STORE_NAME = 'youtubecurator.json';
+// The library carried the old name until the app was renamed: it is moved into place once, on the
+// first read or write, so a library nobody exported is still there afterwards.
+const LEGACY_NAME = 'quiet.json';
+export const storePath = dir => path.join(dir, STORE_NAME);
+
+function adoptLegacyStore(dir) {
+  const file = storePath(dir);
+  const older = path.join(dir, LEGACY_NAME);
+  try {
+    if (!fs.existsSync(file) && fs.existsSync(older)) fs.renameSync(older, file);
+    return { file };
+  } catch (error) {
+    // The library is still there under its old name: read it where it is, and say why it stayed.
+    // An empty screen would look like the library had been lost to the rename.
+    return {
+      file: older,
+      notice: 'The library could not be moved to ' + STORE_NAME + ' (' + error.message +
+        '), so it is being read as ' + LEGACY_NAME + '.'
+    };
+  }
+}
 
 function isIsoDate(value) {
   return typeof value === 'string' && value !== '' && !Number.isNaN(Date.parse(value));
@@ -110,7 +131,7 @@ function orderVideos(videos) {
 }
 
 export function loadStore(dir) {
-  const file = storePath(dir);
+  const { file, notice } = adoptLegacyStore(dir);
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
@@ -119,7 +140,8 @@ export function loadStore(dir) {
     return { data: emptyState(), error: 'Could not read ' + file + ': ' + error.message };
   }
   try {
-    return { data: normalise(JSON.parse(text)) };
+    const data = normalise(JSON.parse(text));
+    return notice ? { data, notice } : { data };
   } catch {
     // Never throw the file away. Move it aside so it can be looked at by hand.
     const aside = file + '.corrupt-' + Date.now();
@@ -133,6 +155,7 @@ export function loadStore(dir) {
 
 export function saveStore(dir, data) {
   fs.mkdirSync(dir, { recursive: true });
+  adoptLegacyStore(dir);
   const file = storePath(dir);
   // Before today's first change, keep the library as the day found it: that copy is the state a
   // reset cannot take away.

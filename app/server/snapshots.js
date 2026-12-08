@@ -6,18 +6,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const SNAPSHOT_DIR = 'quiet-backups';
+export const SNAPSHOT_DIR = 'youtubecurator-backups';
 export const SNAPSHOT_KEEP = 7;
-const NAME = /^quiet-\d{4}-\d{2}-\d{2}\.json$/;
+// Copies taken before the rename keep the old folder and file names, and are still read.
+const LEGACY_DIR = 'quiet-backups';
+const NAME = /^(?:quiet|youtubecurator)-\d{4}-\d{2}-\d{2}\.json$/;
 
 export const snapshotDir = dir => path.join(dir, SNAPSHOT_DIR);
+
+function adoptLegacyFolder(dir) {
+  try {
+    const older = path.join(dir, LEGACY_DIR);
+    if (!fs.existsSync(snapshotDir(dir)) && fs.existsSync(older)) fs.renameSync(older, snapshotDir(dir));
+  } catch { /* the copies stay where they are, and the library is unaffected */ }
+}
 
 // One per day, and never twice: the second save of the day must not overwrite the state the
 // day started with. Returns the file it kept, or '' when there was nothing to copy.
 export function snapshotDaily(dir, file, now = new Date()) {
   if (!fs.existsSync(file)) return '';
+  adoptLegacyFolder(dir);
   const folder = snapshotDir(dir);
-  const target = path.join(folder, 'quiet-' + now.toISOString().slice(0, 10) + '.json');
+  const target = path.join(folder, 'youtubecurator-' + now.toISOString().slice(0, 10) + '.json');
   if (!fs.existsSync(target)) {
     fs.mkdirSync(folder, { recursive: true });
     try { fs.copyFileSync(file, target); } catch { return ''; }
@@ -29,6 +39,7 @@ export function snapshotDaily(dir, file, now = new Date()) {
 // The newest copy on disk, or null. Parsing is the caller's job: this module owns the folder, not
 // the shape of a library.
 export function newestSnapshot(dir) {
+  adoptLegacyFolder(dir);
   let names;
   try { names = fs.readdirSync(snapshotDir(dir)).filter(name => NAME.test(name)).sort(); }
   catch { return null; }

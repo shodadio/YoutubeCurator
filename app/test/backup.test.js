@@ -18,7 +18,7 @@ function library() {
 test('export writes the envelope and a round trip restores it', () => {
   const text = JSON.stringify(buildBackup(library(), new Date('2026-12-06T10:00:00Z')));
   const parsed = JSON.parse(text);
-  assert.equal(parsed.app, 'quiet');
+  assert.equal(parsed.app, 'youtubecurator');
   assert.equal(parsed.version, 2);
   assert.equal(parsed.exportedAt, '2026-12-06T10:00:00.000Z');
 
@@ -33,11 +33,20 @@ test('export writes the envelope and a round trip restores it', () => {
 
 test('refuses files it does not understand', () => {
   assert.match(readBackup('not json').error, /not valid JSON/);
-  assert.match(readBackup('[]').error, /not a Quiet backup/);
-  assert.match(readBackup(JSON.stringify({ app: 'other' })).error, /not written by Quiet/);
-  assert.match(readBackup(JSON.stringify({ app: 'quiet', version: 3, data: {} })).error, /newer version/);
-  assert.match(readBackup(JSON.stringify({ app: 'quiet', version: 1 })).error, /no library/);
-  assert.match(readBackup(JSON.stringify({ app: 'quiet', version: 1, data: { channels: 'x', videos: [] } })).error, /no roster/);
+  assert.match(readBackup('[]').error, /not a YoutubeCurator backup/);
+  assert.match(readBackup(JSON.stringify({ app: 'other' })).error, /not written by YoutubeCurator/);
+  assert.match(readBackup(JSON.stringify({ app: 'youtubecurator', version: 3, data: {} })).error, /newer version/);
+  assert.match(readBackup(JSON.stringify({ app: 'youtubecurator', version: 1 })).error, /no library/);
+  assert.match(readBackup(JSON.stringify({ app: 'youtubecurator', version: 1, data: { channels: 'x', videos: [] } })).error, /no roster/);
+});
+
+// The name changed; the file a reader exported before it did not, so it still comes back.
+test('a backup exported under the old name still restores', () => {
+  const backup = buildBackup(library());
+  backup.app = 'quiet';
+  const read = readBackup(JSON.stringify(backup));
+  assert.equal(read.ok, true);
+  assert.equal(read.data.videos[0].saved, true);
 });
 
 test('a damaged row refuses the whole file rather than dropping it', () => {

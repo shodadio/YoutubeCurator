@@ -26,10 +26,10 @@ test('falls back to column order when the header is localised', () => {
 });
 
 test('reads a file with no header at all', () => {
-  const csv = `${A},http://www.youtube.com/channel/${A},Quiet Machine\n`;
+  const csv = `${A},http://www.youtube.com/channel/${A},Curator Machine\n`;
   const result = parseCsv(csv);
   assert.equal(result.channels.length, 1);
-  assert.equal(result.channels[0].name, 'Quiet Machine');
+  assert.equal(result.channels[0].name, 'Curator Machine');
 });
 
 test('keeps the @handle when the URL carries one', () => {

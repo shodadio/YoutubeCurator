@@ -129,12 +129,12 @@ a small change makes a push to `main` acceptable.
 ## New feature work: route before coding
 
 Before writing code for any new feature or non-trivial change, route through the Matt Pocock
-Skills router `ask-matt`. Quiet does not carry that router yet, so the route cannot be read:
+Skills router `ask-matt`. YoutubeCurator does not carry that router yet, so the route cannot be read:
 continue on this repository's own conventions and name the gap in **Open** ("work not routed") in
 the reply that reports the work. Unrouted work is never presented as routed. A trivial fix or a
 question needs no routing.
 
-## Where Quiet differs
+## Where YoutubeCurator differs
 
 - No `.claude/skills/` router is checked in.
 - No `.scratch/` issue tracker and no `docs/adr/`; do not cite them as if they exist.

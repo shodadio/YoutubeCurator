@@ -37,6 +37,37 @@ test('the store round-trips through disk', t => {
   assert.equal(loadStore(dir).data.settings.hideWatched, false);
 });
 
+// The library file was named after the old app name. Nobody should lose a library to a rename.
+test('a library written under the old file name is picked up and moved into place', t => {
+  const dir = tempDir(t);
+  const older = path.join(dir, 'quiet.json');
+  fs.writeFileSync(older, JSON.stringify({ channels: [{ id: A, name: 'Kept Channel' }], videos: [] }));
+
+  const { data } = loadStore(dir);
+  assert.equal(data.channels.length, 1);
+  assert.equal(data.channels[0].name, 'Kept Channel');
+  assert.equal(fs.existsSync(storePath(dir)), true, 'the library is under the new name');
+  assert.equal(fs.existsSync(older), false, 'and not left behind beside it');
+});
+
+// A move that is refused must not open an empty library: the old file is read where it is, and the
+// reader is told why it stayed.
+test('a library that cannot be moved is still read, and says why', t => {
+  const dir = tempDir(t);
+  const older = path.join(dir, 'quiet.json');
+  fs.writeFileSync(older, JSON.stringify({ channels: [{ id: A, name: 'Kept Channel' }], videos: [] }));
+  t.mock.method(fs, 'renameSync', () => {
+    throw Object.assign(new Error('EACCES: permission denied, rename'), { code: 'EACCES' });
+  });
+
+  const { data, notice } = loadStore(dir);
+  assert.equal(data.channels.length, 1, 'the library is opened, not replaced by an empty one');
+  assert.equal(data.channels[0].name, 'Kept Channel');
+  assert.match(notice, /could not be moved/);
+  assert.match(notice, /permission denied/);
+  assert.equal(fs.existsSync(older), true, 'and it is left where it was');
+});
+
 test('a damaged store is set aside rather than silently replaced', t => {
   const dir = tempDir(t);
   fs.mkdirSync(dir, { recursive: true });

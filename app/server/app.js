@@ -192,12 +192,13 @@ export function createApp({
 
       // ---- reading state ----
       if (route === '/api/state' && req.method === 'GET') {
-        const { data, error } = current();
+        const { data, error, notice } = current();
         json(res, 200, {
           data,
           meta: Object.assign({}, data.meta, {
             ytdlp: await ytdlpOnce(),
-            storeError: error || '',
+            // A bad file, or a library still under its old name: either way, say why in Settings.
+            storeError: error || notice || '',
             // What Settings can offer to bring back, without reading the copy again.
             snapshot: (info => info && { name: info.name, channels: info.channels, videos: info.videos })(snapshotInfo())
           })
@@ -226,14 +227,14 @@ export function createApp({
         const parsed = parseRoster(body.text, typeof body.filename === 'string' ? body.filename : '');
         if (parsed.channels.length > MAX_CHANNELS) {
           json(res, 400, {
-            error: 'That file lists ' + parsed.channels.length + ' channels. Quiet checks at most ' +
+            error: 'That file lists ' + parsed.channels.length + ' channels. YoutubeCurator checks at most ' +
               MAX_CHANNELS + ' in one roster.'
           });
           return;
         }
         if (!parsed.channels.length) {
           json(res, 400, {
-            error: 'That file carried no channel ids. Quiet reads subscriptions.csv from Google Takeout, or an OPML export.',
+            error: 'That file carried no channel ids. YoutubeCurator reads subscriptions.csv from Google Takeout, or an OPML export.',
             skipped: parsed.skipped
           });
           return;
@@ -352,7 +353,7 @@ export function createApp({
       if (route === '/api/export' && req.method === 'GET') {
         const { data } = current();
         const body = JSON.stringify(buildBackup(data), null, 2);
-        const name = 'quiet-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        const name = 'youtubecurator-backup-' + new Date().toISOString().slice(0, 10) + '.json';
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': 'attachment; filename="' + name + '"',

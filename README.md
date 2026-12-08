@@ -1,6 +1,6 @@
 # YoutubeCurator
 
-**Quiet** is a personal YouTube subscriptions reader: your channels, newest first, with no
+**YoutubeCurator** is a personal YouTube subscriptions reader: your channels, newest first, with no
 account, no API keys, no algorithm and nothing running in the background. It is a small Node
 server plus a static front end, and the whole library is one JSON file on your machine.
 
@@ -16,22 +16,24 @@ npm start            # or: node server/index.js
 Then open <http://localhost:4173>. Node 20 or newer; there is nothing to install — the project
 has no runtime dependencies.
 
-The library is written to `app/data/quiet.json`. Delete that file, or use Settings → Danger, to
-start again.
+The library is written to `app/data/youtubecurator.json`. Delete that file, or use Settings →
+Danger, to start again.
 
 ## The four screens
 
 - **New** — only the newest video from each channel, so a quiet subscription list stays quiet.
-- **All** — everything known, in chronological order, as cards: the 16:9 picture, then the
-  title. Tapping a card plays it in the picture's place, and a dock above the tabs brings you
-  back to whatever is playing. Search filters titles and channels; one *All channels* button
-  opens a searchable list of the roster.
+- **All** — everything known, in chronological order, one row per video: a small picture, the
+  channel, the title and how old it is. Tapping a row plays it in that row's place, and a bar
+  above the tabs brings you back to whatever is playing. Search filters titles and channels; one
+  *All channels* button opens a searchable list of the roster.
 - **Saved** — the videos you kept, newest first, with the same search box as All. Every card
   and the player carry a Save button; saving does not move a video, and marking one watched does
   not remove it from here.
-- **Settings** — roster import, which player to use, SponsorBlock, auto-roll (play the next
-  video when one ends, and keeps going through Everything when the current screen runs out of
-  cards until you stop it or nothing is left unwatched), export/restore, and the danger zone.
+- **Settings** — reached from the top bar rather than the tabs, because it is a place you
+  configure, not a list you watch. Roster import, which player to use, SponsorBlock, auto-roll
+  (play the next video when one ends, and keeps going through All when the current screen runs
+  out of rows until you stop it or nothing is left unwatched), export/restore, and the danger
+  zone.
 
 Videos are checked when you open the app (if *Refresh when I open the app* is on) or when you
 ask it to check. There is no polling and no scheduled job.
@@ -53,7 +55,7 @@ replaces the roster and keeps the videos already stored.
 
 - **YouTube** — the private embed. It plays ads.
 - **Piped** — a public instance resolves the stream, so there is no ad-bearing player. Public
-  instances are frequently refused by YouTube; Quiet tries a list of them and reports what each
+  instances are frequently refused by YouTube; YoutubeCurator tries a list of them and reports what each
   one said, remembering dead hosts for the session.
 - **Local** — `yt-dlp` resolves the stream on this machine and the browser plays it directly.
   Put `yt-dlp` on your PATH; without it the app says so instead of failing silently.
@@ -71,7 +73,7 @@ it. A restore replaces what is here rather than merging, and a damaged, unknown 
 file is refused with the reason. Settings → Danger resets to an empty library or erases
 everything.
 
-Before the first change of each day, the library is copied to `app/data/quiet-backups/`
+Before the first change of each day, the library is copied to `app/data/youtubecurator-backups/`
 as it was found, seven days deep. So a mistaken reset costs a day, not a library: Settings → Your
 data says when the newest copy was taken and puts it back in one press, after a confirmation.
 

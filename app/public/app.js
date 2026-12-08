@@ -80,7 +80,7 @@ function dayList(videos) {
   for (const video of videos) {
     const key = dayKey(video.published);
     if (key !== lastDay) {
-      body += '<div class="day"><span>' + dayLabel(key) + '</span><i></i></div>';
+      body += '<div class="day"><span>' + dayLabel(key) + '</span></div>';
       lastDay = key;
     }
     body += cardHTML(video);
@@ -93,7 +93,7 @@ const chanOf = id => state.data.channels.find(c => c.id === id);
 function thumbStyle(channelId) {
   const index = Math.max(0, state.data.channels.findIndex(c => c.id === channelId));
   const hue = (196 + index * 41) % 360;
-  return 'background:linear-gradient(145deg,hsl(' + hue + ' 17% 30%),hsl(' + hue + ' 24% 15%))';
+  return 'background:linear-gradient(150deg,hsl(' + hue + ' 30% 34%),hsl(' + hue + ' 34% 19%))';
 }
 
 function newestPerChannel() {
@@ -117,9 +117,9 @@ function failures() {
   return state.data.meta.feedErrors || [];
 }
 
-// ---------- cards ----------
-// The picture is the post: a 16:9 poster with the title underneath. Tapping a card replaces the
-// poster with the player in the same box, so the page never jumps under a thumb.
+// ---------- rows ----------
+// One video, one line of programme: a small picture, then the channel, the title and the age.
+// Tapping a row puts the player in that row's place, so the page never jumps under a thumb.
 const posterURL = id => 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg';
 
 function cardHTML(video) {
@@ -127,32 +127,30 @@ function cardHTML(video) {
   const name = channel ? channel.name : 'Unknown channel';
 
   if (state.open === video.id) {
-    return '<article class="card is-playing" data-card="' + esc(video.id) + '">' +
+    return '<article class="row is-open" data-card="' + esc(video.id) + '">' +
       '<span class="sr-only">Playing ' + esc(video.title) + '</span>' +
       '<div class="slot"></div>' +
     '</article>';
   }
 
   const saved = video.saved === true;
-  return '<article class="card' + (video.watched ? ' is-seen' : '') + '" data-card="' + esc(video.id) + '">' +
-    '<button class="card-hit" data-open="' + esc(video.id) + '">' +
-      '<span class="poster" style="' + thumbStyle(video.ch) + '">' +
+  return '<article class="row' + (video.watched ? ' is-seen' : '') + '" data-card="' + esc(video.id) + '">' +
+    '<button class="row-hit" data-open="' + esc(video.id) + '">' +
+      '<span class="thumb" style="' + thumbStyle(video.ch) + '">' +
         '<span class="initial">' + esc(name.charAt(0)) + '</span>' +
-        // Off, the card is carried by the channel's colour and initial and nothing is requested.
+        // Off, the row keeps the channel's colour and initial, and no picture is requested.
         (state.data.settings.posters
           ? '<img src="' + posterURL(video.id) + '" alt="" loading="lazy" decoding="async" />'
           : '') +
       '</span>' +
-      '<span class="card-body">' +
-        '<span class="title">' + esc(video.title) + '</span>' +
-        '<span class="meta">' +
-          '<span class="ch">' + esc(name) + '</span>' +
-          '<span>\u00b7</span><span>' + ago(video.published) + '</span>' +
-          (video.watched ? '<span>\u00b7</span><span>watched</span>' : '') +
-        '</span>' +
+      '<span class="row-text">' +
+        '<span class="row-ch">' + esc(name) + '</span>' +
+        '<span class="row-title">' + esc(video.title) + '</span>' +
+        '<span class="row-meta">' + ago(video.published) +
+          (video.watched ? ' \u00b7 watched' : '') + '</span>' +
       '</span>' +
     '</button>' +
-    '<button class="card-save" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
+    '<button class="row-save" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
       'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
       (saved ? 'Saved' : 'Save') + '</button>' +
   '</article>';
@@ -171,16 +169,16 @@ function scrollToCard(id) {
 function screenNew() {
   const channels = state.data.channels;
   if (!channels.length) {
-    return '<h1 class="screen-title">New</h1>' +
+    return '<div class="lede"><h1>New</h1></div>' +
       '<div class="empty"><h3>No channels yet</h3>' +
-      '<p>Quiet has no roster, so there is nothing to check. Import subscriptions.csv from Google ' +
+      '<p>YoutubeCurator has no roster, so there is nothing to check. Import subscriptions.csv from Google ' +
       'Takeout \u2014 it lives in YouTube and YouTube Music \u2192 subscriptions \u2014 or an OPML export.</p>' +
-      '<button class="quiet-link" data-goto="settings">Open settings \u2192</button></div>';
+      '<button class="tlink" data-goto="settings">Open settings</button></div>';
   }
 
   const unread = unreadVideos();
-  const head = '<div class="screen-bar"><h1 class="screen-title">New</h1>' +
-    (unread.length ? '<button class="quiet-link" data-markall="1">Mark all watched</button>' : '') + '</div>';
+  const head = '<div class="lede"><h1>New</h1>' +
+    '<span class="tally">' + unread.length + ' waiting</span></div>';
 
   if (state.checking) {
     return head + '<div class="empty"><h3>Checking</h3>' +
@@ -202,15 +200,18 @@ function screenNew() {
       failureLine + '</div>';
   }
 
+  // Marking everything watched clears the screen, so the control waits at the end of the list
+  // rather than beside the heading, where a stray thumb could reach it before reading anything.
   return head +
-    '<p class="screen-sub">' + unread.length + ' of your ' + channels.length +
-    ' channels have something you have not watched. One card each \u2014 the newest thing they made.</p>' +
+    '<p class="lede-sub">' + unread.length + ' of your ' + channels.length +
+    ' channels have something you have not watched. One row each \u2014 the newest thing they made.</p>' +
     failureLine +
-    '<div class="list">' + unread.map(cardHTML).join('') + '</div>';
+    '<div class="list">' + unread.map(cardHTML).join('') + '</div>' +
+    '<div class="list-end"><button class="tlink" data-markall="1">Mark all watched</button></div>';
 }
 
 // ---------- All ----------
-// One matcher for both screens that carry a search box, so a title found in Everything is found
+// One matcher for both screens that carry a search box, so a title found in All is found
 // in Saved by the same rule.
 function matchesText(video, needle) {
   const channel = chanOf(video.ch);
@@ -246,8 +247,8 @@ function screenAll() {
   // itself carries the filter, so the reading column is never pushed down by the roster.
   const sheet = channelSheet();
 
-  const head = '<div class="screen-bar"><h1 class="screen-title">Everything</h1>' +
-    '<span class="dateline">' + visible.length + ' videos \u00b7 ' + channels.length + ' channels</span></div>' +
+  const head = '<div class="lede"><h1>All</h1>' +
+    '<span class="tally">' + visible.length + ' of ' + state.data.videos.length + '</span></div>' +
     '<div class="tools"><input class="search" id="search" type="search" placeholder="Search titles and channels" ' +
     'value="' + esc(state.q) + '" aria-label="Search titles and channels" /></div>' +
     '<div class="chanbar">' +
@@ -259,21 +260,21 @@ function screenAll() {
           'stroke-linecap="round" stroke-linejoin="round"/></svg>' +
       '</button>' +
       (active
-        ? '<button class="quiet-link" data-ch="">Show all channels</button>'
-        : '<span class="dateline">' + channels.length + '</span>') +
+        ? '<button class="tlink" data-ch="">Show all channels</button>'
+        : '<span class="tally">' + channels.length + ' channels</span>') +
     '</div>';
 
   if (!visible.length) {
     if (!state.data.videos.length) {
       return head + '<div class="empty"><h3>Nothing stored yet</h3>' +
-        '<p>No videos have been stored. Add channels in settings, then let Quiet check them once.</p></div>' + sheet;
+        '<p>No videos have been stored. Add channels in settings, then let YoutubeCurator check them once.</p></div>' + sheet;
     }
     return head + '<div class="empty"><h3>Nothing matches</h3>' +
       '<p>No stored video matches this filter. Clear the search or pick another channel.</p>' +
-      '<button class="quiet-link" data-clear="1">Clear filters</button></div>' + sheet;
+      '<button class="tlink" data-clear="1">Clear filters</button></div>' + sheet;
   }
 
-  return head + '<div class="list" style="border-top:0;margin-top:6px">' + dayList(visible) + '</div>' + sheet;
+  return head + '<div class="list">' + dayList(visible) + '</div>' + sheet;
 }
 
 // ---------- Saved ----------
@@ -288,8 +289,8 @@ function savedVideos() {
 function screenSaved() {
   const kept = state.data.videos.filter(video => video.saved === true);
   const saved = savedVideos();
-  const head = '<div class="screen-bar"><h1 class="screen-title">Saved</h1>' +
-    '<span class="dateline">' + saved.length + ' video' + (saved.length === 1 ? '' : 's') + '</span></div>';
+  const head = '<div class="lede"><h1>Saved</h1>' +
+    '<span class="tally">' + saved.length + ' kept</span></div>';
 
   if (!kept.length) {
     return head + '<div class="empty"><h3>Nothing saved yet</h3>' +
@@ -297,20 +298,20 @@ function screenSaved() {
       'does not take it away.</p></div>';
   }
 
-  // The same box as Everything: a kept video should be as easy to find as any other.
+  // The same box as All: a kept video should be as easy to find as any other.
   const tools = '<div class="tools"><input class="search" id="search" type="search" ' +
     'placeholder="Search saved videos" value="' + esc(state.q) + '" ' +
     'aria-label="Search saved videos" /></div>';
 
   if (!saved.length) {
-    return head + tools + '<div class="empty"><h3>Nothing matches</h3>' +
+          return head + tools + '<div class="empty"><h3>Nothing matches</h3>' +
       '<p>No video you saved matches this search.</p>' +
-      '<button class="quiet-link" data-clear="search">Clear the search</button></div>';
+      '<button class="tlink" data-clear="search">Clear the search</button></div>';
   }
 
-  return head + '<p class="screen-sub">Kept on this machine, newest first. Nothing here is ' +
+  return head + '<p class="lede-sub">Kept on this machine, newest first. Nothing here is ' +
     'removed because you watched it.</p>' + tools +
-    '<div class="list" style="border-top:0;margin-top:6px">' + dayList(saved) + '</div>';
+    '<div class="list">' + dayList(saved) + '</div>';
 }
 
 // How many stored videos each channel has, so the sheet can say what a pick will show.
@@ -363,6 +364,8 @@ function setSheet(open) {
   state.sheet = open;
   state.sheetQ = '';
   render();
+  // The box is the reason the sheet exists, so it is ready to type in.
+  if (open) { const box = $('#sheet-search'); if (box) box.focus(); }
 }
 
 // ---------- Settings ----------
@@ -383,8 +386,8 @@ function screenSettings() {
       '<span class="hd">' + esc(c.handle || c.id) + '</span></span>' +
       '<button class="rm" data-remove="' + esc(c.id) + '">Remove</button></div>').join('');
 
-  return '<h1 class="screen-title">Settings</h1>' +
-    '<p class="screen-sub">Everything the app does that you might not want it to.</p>' +
+  return '<div class="lede"><h1>Settings</h1></div>' +
+    '<p class="lede-sub">The choices behind the app. Everything here is one switch or one file.</p>' +
 
     '<section class="section"><h2>Watching</h2>' +
       '<div class="setrow"><div><div class="label">Hide watched</div>' +
@@ -408,7 +411,7 @@ function screenSettings() {
 
     '<section class="section"><h2>Playback</h2>' +
       '<p class="hint">Where the picture comes from. The ad-free sources never ask YouTube for an ad-bearing player, so there is nothing to block.</p>' +
-      '<div class="chips" style="margin-top:10px">' +
+      '<div class="chips">' +
         [['youtube', 'YouTube'], ['piped', 'Piped instance'], ['local', 'Local stream']]
           .map(([value, label]) => '<button class="chip" data-source="' + value + '" aria-pressed="' + (s.player === value) + '">' + label + '</button>')
           .join('') +
@@ -440,9 +443,9 @@ function screenSettings() {
 
     '<section class="section"><h2>Your data</h2>' +
       '<p class="hint">The roster, the videos and these settings are one JSON file on this machine, in ' +
-        '<code>data/quiet.json</code>. Keep a copy and you can bring it back, or move it to another computer.</p>' +
-      '<p class="datanote">Before the first change of each day, Quiet also keeps a copy of the library ' +
-        'as it found it — seven days deep, in <code>data/quiet-backups/</code>.</p>' +
+        '<code>data/youtubecurator.json</code>. Keep a copy and you can bring it back, or move it to another computer.</p>' +
+      '<p class="datanote">Before the first change of each day, YoutubeCurator also keeps a copy of the library ' +
+        'as it found it — seven days deep, in <code>data/youtubecurator-backups/</code>.</p>' +
       '<div class="actions">' +
         '<button class="btn primary" data-export="1">Export a copy</button>' +
         '<button class="btn" data-restore="1">Restore from a backup</button>' +
@@ -456,7 +459,7 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section"><h2>Roster</h2>' +
-      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in Everything.</p>' +
+      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in All.</p>' +
       (channels.length ? rows : '<p class="hint">No channels yet. Import subscriptions.csv, or add one by hand later.</p>') +
     '</section>' +
 
@@ -535,7 +538,7 @@ function resetPrompt() {
   if (!state.pendingReset) return '';
   return '<div class="confirm danger"><p><b>Erase everything?</b> The roster (' + state.data.channels.length +
     ' channels), the ' + state.data.videos.length + ' videos it has seen, your watched marks and these ' +
-    'settings are deleted from <code>data/quiet.json</code>. A copy you already exported is a file on your ' +
+    'settings are deleted from <code>data/youtubecurator.json</code>. A copy you already exported is a file on your ' +
     'disk and is not touched. This cannot be undone.</p>' +
     '<div class="actions" style="margin-top:0">' +
       '<button class="btn danger" data-apply-reset="1">Erase everything</button>' +
@@ -546,14 +549,15 @@ function resetPrompt() {
 // ---------- paint ----------
 function updateChrome() {
   const unread = state.data.channels.length ? unreadVideos().length : 0;
-  $('#count-new').textContent = unread ? '\u00b7 ' + unread : '';
-  $('#dateline').textContent = state.data.channels.length
-    ? state.data.channels.length + ' channels' +
-      (state.data.meta.lastChecked ? ' \u00b7 checked ' + ago(state.data.meta.lastChecked) : '')
-    : 'No channels yet';
-  document.querySelectorAll('.tab').forEach(tab => {
+  // The bar answers the one question the app is opened with: is there anything waiting?
+  $('#dateline').textContent = !state.data.channels.length ? 'No channels yet'
+    : unread ? unread + ' new' : 'Nothing new';
+  document.querySelectorAll('[role="tab"]').forEach(tab => {
     tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab));
   });
+  // Settings left the tab row, so it is marked as the current page rather than a selected tab.
+  const set = $('.set');
+  if (set) set.setAttribute('aria-current', state.tab === 'settings' ? 'page' : 'false');
 }
 
 // The dock is the promise that the video is still there once the list has scrolled away: one tap
@@ -570,8 +574,11 @@ function renderDock() {
   const channel = chanOf(video.ch);
   const saved = video.saved === true;
   el.innerHTML = '<button class="dock-main" data-dock-show="1">' +
-      '<span class="dock-k">Playing' + (channel ? ' \u00b7 ' + esc(channel.name) : '') + '</span>' +
-      '<span class="dock-t">' + esc(video.title) + '</span>' +
+      '<span class="dock-dot" aria-hidden="true"></span>' +
+      '<span class="dock-text">' +
+        '<span class="dock-k">Playing' + (channel ? ' \u00b7 ' + esc(channel.name) : '') + '</span>' +
+        '<span class="dock-t">' + esc(video.title) + '</span>' +
+      '</span>' +
     '</button>' +
     '<button class="dock-x" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
       'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
@@ -637,7 +644,7 @@ function mountSlot() {
       await markFinished(video.id);
       if (state.open !== video.id) return; // closed or moved on while the mark was in flight
       // The roll has left the cards on this screen (New has one per channel), so open the rest
-      // in Everything, where the next card is written: a video with no card has nothing to
+      // in All, where the next row is written: a video with no row has nothing to
       // play in. A filter that just ran out would hide it, so the whole list comes back.
       const switched = !ids.includes(nextId);
       if (switched) { state.tab = 'all'; state.q = ''; state.ch = null; }
@@ -646,7 +653,7 @@ function mountSlot() {
       render();
       scrollToCard(nextId);
       // The list changed on its own, so say why: a silent jump to another screen reads as a bug.
-      if (switched) toast('Auto-roll \u00b7 continuing in Everything');
+      if (switched) toast('Auto-roll \u00b7 continuing in All');
       else if (next) toast('Auto-roll \u00b7 ' + next.title);
     }
   });
@@ -806,8 +813,16 @@ async function applyReset() {
 
 // ---------- events ----------
 document.addEventListener('click', event => {
-  const tab = event.target.closest('.tab');
-  if (tab) { state.tab = tab.dataset.tab; state.open = null; setSheet(false); return; }
+  const tab = event.target.closest('[data-tab]');
+  if (tab) {
+    // The screen you are on stays put: a second tap on the same tab must not close the video.
+    if (tab.dataset.tab === state.tab) { setSheet(false); return; }
+    state.tab = tab.dataset.tab;
+    state.open = null;
+    setSheet(false);
+    window.scrollTo(0, 0);
+    return;
+  }
 
   const saveButton = event.target.closest('[data-save]');
   if (saveButton) {
@@ -966,9 +981,10 @@ document.addEventListener('change', async event => {
     try {
       const text = await file.text();
       let parsed;
-      try { parsed = JSON.parse(text); } catch { throw new Error('That file is not valid JSON, so it is not a Quiet backup.'); }
-      if (!parsed || parsed.app !== 'quiet') throw new Error('That file was not written by Quiet.');
-      if (!parsed.data || !Array.isArray(parsed.data.channels) || !Array.isArray(parsed.data.videos)) {
+      try { parsed = JSON.parse(text); } catch { throw new Error('That file is not valid JSON, so it is not a YoutubeCurator backup.'); }
+      // Whether the file really is a backup is the server's call; this only needs enough to say
+      // what a restore would replace.
+      if (!parsed || !parsed.data || !Array.isArray(parsed.data.channels) || !Array.isArray(parsed.data.videos)) {
         throw new Error('That backup carries no library to restore.');
       }
       state.pendingRestore = {
@@ -1007,11 +1023,13 @@ document.addEventListener('keydown', event => {
     const res = await api('/api/state');
     state.data = res.data;
     state.meta = res.meta;
-    if (res.meta.storeError) state.error = res.meta.storeError;
+    // A library read from its old name, or a file set aside, is said out loud as well as kept in
+    // Settings: nobody should have to go looking for why the library is not what they left.
+    if (res.meta.storeError) { state.error = res.meta.storeError; toast(res.meta.storeError); }
     render();
     if (state.data.settings.refreshOnOpen && state.data.channels.length) check();
   } catch (error) {
     state.error = error.message;
-    $('#view').innerHTML = '<div class="empty"><h3>Quiet could not start</h3><p>' + esc(error.message) + '</p></div>';
+    $('#view').innerHTML = '<div class="empty"><h3>YoutubeCurator could not start</h3><p>' + esc(error.message) + '</p></div>';
   }
 })();

@@ -112,20 +112,19 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
   let lastTime = startAt >= RESUME_MIN ? Math.round(startAt) : 0;
 
   el.innerHTML =
-    '<div class="player">' +
-      '<div class="stage"></div>' +
-      '<div class="strip"></div>' +
-      '<p class="datanote sponsor-note"></p>' +
-      '<div class="chain"></div>' +
-      '<div class="actions">' +
-        '<button class="btn primary" data-act="watch">' + (video.watched ? 'Mark unwatched' : 'Mark watched') + '</button>' +
-        '<button class="btn" data-act="save">' + (video.saved ? 'Saved' : 'Save') + '</button>' +
-        '<button class="btn" data-act="open">Open on YouTube</button>' +
-        '<button class="btn" data-act="close">Close</button>' +
-      '</div>' +
-      (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
-        ' <button class="quiet-link" data-act="restart">Start over</button></p>' : '') +
-    '</div>';
+    '<div class="stage"></div>' +
+    '<div class="strip"></div>' +
+    '<p class="datanote sponsor-note"></p>' +
+    '<div class="chain"></div>' +
+    '<div class="actions">' +
+      '<button class="btn primary" data-act="watch">' + (video.watched ? 'Mark unwatched' : 'Mark watched') + '</button>' +
+      '<button class="btn" data-act="save">' + (video.saved ? 'Saved' : 'Save') + '</button>' +
+      // Four controls fit one line on a phone only if the longest is a word.
+      '<button class="btn" data-act="open" aria-label="Open on YouTube">YouTube</button>' +
+      '<button class="btn" data-act="close">Close</button>' +
+    '</div>' +
+    (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
+      ' <button class="tlink" data-act="restart">Start over</button></p>' : '');
 
   const stage = el.querySelector('.stage');
   const strip = el.querySelector('.strip');
