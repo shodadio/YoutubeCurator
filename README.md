@@ -27,7 +27,8 @@ On a phone the page carries an install manifest, so it can be added to the home 
 without browser chrome. It still needs the server on this machine.
 
 The library is written to `app/data/youtubecurator.json`. Delete that file, or use Settings →
-Danger, to start again.
+Danger, to start again. The roster you imported is kept in the browser as well, so a deleted file
+comes back with its channels; Reset forgets that copy too.
 
 ## The four screens
 
