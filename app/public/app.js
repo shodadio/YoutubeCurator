@@ -153,8 +153,11 @@ function unreadVideos() {
     v.id === state.open || !(state.data.settings.hideWatched && v.watched));
 }
 
+// The store keeps what the last check learned about a channel that has since left the roster.
+// New counts only the channels it can still check, so it never names more failures than it has.
 function failures() {
-  return state.data.meta.feedErrors || [];
+  const onRoster = new Set(state.data.channels.map(c => c.id));
+  return (state.data.meta.feedErrors || []).filter(e => e && onRoster.has(e.ch));
 }
 
 // ---------- rows ----------

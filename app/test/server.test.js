@@ -748,6 +748,29 @@ test('a second try asks only the channels that failed', async t => {
   assert.equal(again.data.videos.length, 1, 'the videos already known are untouched');
 });
 
+test('a failure note leaves with its channel, so New never counts more than the roster', async t => {
+  const C = 'UCnotarealchannelid00000';
+  const three = CSV + `${C},http://www.youtube.com/channel/${C},Gone Soon\n`;
+  const { base } = await start(t, {
+    // A refusal by name is not retried, so all three stay failures on the first check.
+    fetchImpl: async () => ({ ok: false, status: 404, text: async () => '' })
+  });
+  await post(base, '/api/roster', { text: three });
+  const first = await (await post(base, '/api/refresh')).json();
+  assert.equal(first.data.meta.feedErrors.length, 3);
+
+  // Import a roster that no longer lists C: its note goes with it.
+  const { data } = await (await post(base, '/api/roster', { text: CSV })).json();
+  assert.equal(data.channels.length, 2);
+  assert.deepEqual(data.meta.feedErrors.map(e => e.ch).sort(), [A, B].sort());
+  assert.ok(data.meta.feedErrors.length <= data.channels.length, 'never more failures than channels');
+
+  // Removing a channel by hand does the same.
+  await post(base, '/api/channels/remove', { id: B });
+  const after = (await (await fetch(base + '/api/state')).json()).data;
+  assert.deepEqual(after.meta.feedErrors.map(e => e.ch), [A]);
+});
+
 test('a snoozed channel is left out of checks until its day passes', async t => {
   const asked = [];
   const { base } = await start(t, {

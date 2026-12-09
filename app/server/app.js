@@ -30,6 +30,15 @@ const MAX_CHANNELS = 5000;
 // not a save any more, and the first ones are the ones to lose.
 const MAX_MARKS = 5000;
 
+// A note about a channel that has left the roster is about a channel nothing will check again.
+// It leaves with the channel: kept, New could name more failures than it has channels to check.
+function pruneNotes(data) {
+  const meta = data.meta || (data.meta = {});
+  const onRoster = new Set(data.channels.map(c => c.id));
+  meta.feedErrors = (meta.feedErrors || []).filter(e => e && onRoster.has(e.ch));
+  meta.missed = (meta.missed || []).filter(m => m && onRoster.has(m.ch));
+}
+
 // The public folder holds exactly five kinds of file. The image and font types matter: these are
 // served with nosniff, so an icon or a face sent as opaque bytes is one the browser may refuse.
 const TYPES = {
@@ -427,6 +436,7 @@ export function createApp({
           const prior = data.channels.find(x => x.id === c.id);
           return Object.assign({}, c, { snoozedUntil: prior ? prior.snoozedUntil : '' });
         });
+        pruneNotes(data);
         saveStore(dataDir, data);
         json(res, 200, {
           data,
@@ -483,6 +493,7 @@ export function createApp({
         const channel = data.channels.find(c => c.id === body.id);
         if (!channel) { json(res, 404, { error: 'No such channel in the roster.' }); return; }
         data.channels = data.channels.filter(c => c.id !== body.id);
+        pruneNotes(data);
         saveStore(dataDir, data);
         json(res, 200, { data });
         return;
