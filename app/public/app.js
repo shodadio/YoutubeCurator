@@ -917,6 +917,26 @@ function toast(message, action) {
   }, action ? 9000 : 2400);
 }
 
+// A phone's installed app has no back button, and following the link to the file swaps the screen
+// for a download with no way out. So the copy is fetched in place and handed over as a file: the
+// screen stays where it is, and the copy still lands in Downloads.
+async function downloadCopy() {
+  try {
+    const res = await fetch('/api/export');
+    if (!res.ok) throw new Error('The copy could not be made. The server answered ' + res.status + '.');
+    const named = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '');
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(await res.blob());
+    link.href = url;
+    link.download = named ? named[1] : 'youtubecurator-backup.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('Copy saved to your downloads');
+  } catch (error) { toast(error.message); }
+}
+
 async function undoWatched(marks) {
   try {
     const res = await api('/api/watched-restore', { method: 'POST', body: { marks } });
@@ -1235,7 +1255,7 @@ document.addEventListener('click', event => {
   if (importButton) { const input = $('#roster-file'); if (input) input.click(); return; }
 
   const exportButton = event.target.closest('[data-export]');
-  if (exportButton) { window.location.href = '/api/export'; return; }
+  if (exportButton) { downloadCopy(); return; }
 
   const snapshotButton = event.target.closest('[data-snapshot-restore]');
   if (snapshotButton) {
