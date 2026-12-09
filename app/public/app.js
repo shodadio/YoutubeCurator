@@ -296,8 +296,9 @@ function screenNew() {
   const failed = failures();
   const missed = state.data.meta.missed || [];
   const failureLine = (failed.length
-    ? '<p class="datanote">' + failed.length + ' of ' + channels.length +
-      ' channels could not be checked just now. They are listed in settings.</p>'
+    ? '<p class="datanote">' + failed.length + ' channel' + (failed.length === 1 ? '' : 's') +
+      ' could not be checked just now' + (failed.length === channels.length ? '' : ' out of ' + channels.length) +
+      '. ' + (failed.length === 1 ? 'It is' : 'They are') + ' listed in settings.</p>'
     : '') + (missed.length
     ? '<p class="datanote">' + missed.length + ' channel' + (missed.length === 1 ? '' : 's') +
       ' posted more than one check can see, so something older is not here. Settings names ' +
@@ -306,10 +307,19 @@ function screenNew() {
   const shelf = continueShelf();
 
   if (!unread.length) {
-    return head + shelf + '<div class="empty"><h3>Nothing new</h3>' +
-      '<p>You are caught up. ' + channels.length + ' channels were checked ' +
-      (state.data.meta.lastChecked ? ago(state.data.meta.lastChecked) : 'on this visit') +
-      ' and none of them posted anything you have not seen.</p>' +
+    // "Nothing new" claims the check succeeded, and it may not have: a screen where every channel
+    // was refused says what did happen instead of promising a catch-up it did not see.
+    const answered = channels.length - failed.length;
+    const headline = failed.length ? 'Nothing new arrived' : 'Nothing new';
+    const body = failed.length
+      ? (answered
+          ? answered + ' of ' + channels.length + ' channel' + (channels.length === 1 ? '' : 's') +
+            ' answered and posted nothing you have not seen.'
+          : 'No channel answered, so nothing new could be seen.')
+      : 'You are caught up. ' + channels.length + ' channel' + (channels.length === 1 ? ' was' : 's were') + ' checked ' +
+        (state.data.meta.lastChecked ? ago(state.data.meta.lastChecked) : 'on this visit') +
+        ' and none of them posted anything you have not seen.';
+    return head + shelf + '<div class="empty"><h3>' + headline + '</h3><p>' + body + '</p>' +
       failureLine + '</div>';
   }
 
@@ -563,7 +573,7 @@ function channelRows() {
     const when = asleep
       ? new Date(channel.snoozedUntil).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
       : '';
-    return '<div class="chanrow"><span><span class="nm">' + esc(channel.name) + '</span>' +
+    return '<div class="chanrow"><span class="nmcol"><span class="nm">' + esc(channel.name) + '</span>' +
       '<span class="hd">' + esc(channel.handle || channel.id) + '</span>' +
       (asleep ? '<span class="hd">\u00b7 asleep until ' + esc(when) + '</span>' : '') + '</span>' +
       '<span class="chanacts">' +
@@ -689,8 +699,8 @@ function restorePrompt() {
   if (!pending) return '';
   const when = pending.exportedAt ? new Date(pending.exportedAt).toLocaleString() : 'a backup with no date';
   return '<div class="confirm"><p><b>Replace this library?</b> The roster, the videos and the settings here ' +
-    'are replaced by ' + esc(when) + ' \u2014 ' + pending.channels + ' channels and ' + pending.videos +
-    ' videos. It replaces rather than merges, and this cannot be undone.</p>' +
+    'are replaced by ' + esc(when) + ' \u2014 ' + pending.channels + ' channel' + (pending.channels === 1 ? '' : 's') +
+    ' and ' + pending.videos + ' video' + (pending.videos === 1 ? '' : 's') + '. It replaces rather than merges, and this cannot be undone.</p>' +
     '<div class="actions" style="margin-top:0">' +
       '<button class="btn primary" data-apply-restore="1">Replace with the backup</button>' +
       '<button class="btn" data-cancel-restore="1">Keep this library</button>' +
@@ -733,8 +743,9 @@ function snapshotPrompt() {
   if (!state.pendingSnapshot || !snap) return '';
   return '<div class="confirm"><p><b>Put back the copy from ' + snapshotWhen(snap.name) +
     ' (' + snapshotDay(snap.name) + ')?</b> ' +
-    'The roster, the videos and the settings here are replaced by ' + snap.channels + ' channels and ' +
-    snap.videos + ' videos. Anything marked since then is lost. The copy itself stays where it is.</p>' +
+    'The roster, the videos and the settings here are replaced by ' + snap.channels + ' channel' +
+    (snap.channels === 1 ? '' : 's') + ' and ' + snap.videos + ' video' + (snap.videos === 1 ? '' : 's') +
+    '. Anything marked since then is lost. The copy itself stays where it is.</p>' +
     '<div class="actions" style="margin-top:0">' +
       '<button class="btn primary" data-apply-snapshot="1">Put it back</button>' +
       '<button class="btn" data-cancel-snapshot="1">Keep this library</button>' +
@@ -744,7 +755,7 @@ function snapshotPrompt() {
 function resetPrompt() {
   if (!state.pendingReset) return '';
   return '<div class="confirm danger"><p><b>Erase everything?</b> The roster (' + state.data.channels.length +
-    ' channels), the ' + state.data.videos.length + ' videos it has seen, your watched marks and these ' +
+    ' channel' + (state.data.channels.length === 1 ? '' : 's') + '), the ' + state.data.videos.length + ' videos it has seen, your watched marks and these ' +
     'settings are deleted from <code>data/youtubecurator.json</code>. A copy you already exported is a file on your ' +
     'disk and is not touched. This cannot be undone.</p>' +
     '<div class="actions" style="margin-top:0">' +

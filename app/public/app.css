@@ -304,6 +304,12 @@ body.is-sheet{overflow:hidden}
   margin:0 0 4px;font-size:18px;font-weight:600;letter-spacing:-.008em;
 }
 .section .hint{margin:0 0 6px;font-size:12.5px;line-height:1.55;color:var(--ink3);max-width:56ch}
+/* The last row of a section already carries a rule; the next section draws its own top rule 40px
+   lower, and the band between the two reads as an empty row. The section's rule is the separator;
+   the last row keeps none. */
+.section .setrow:last-child,
+.section .chanrow:last-child,
+.section .failures li:last-child{border-bottom:0}
 .setrow{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
 .setrow>div:first-child{flex:1;min-width:0}
 .setrow .label{font-size:14px;font-weight:500}
@@ -322,9 +328,12 @@ body.is-sheet{overflow:hidden}
 .switch[aria-checked="true"]{background:var(--amber)}
 .switch[aria-checked="true"]:after{transform:translateX(18px);background:var(--on-amber)}
 .chanrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
-.chanrow .nm{font-size:14px}
-.chanrow .hd{font-family:var(--mono);font-size:11px;color:var(--ink3);margin-left:8px}
-.chanrow .hd + .hd{margin-left:6px}
+/* A channel id can be the name until a feed answers, and it is long: the name and the handle take
+   their own lines and break anywhere, so the buttons keep their own column whatever the text does. */
+.chanrow .nmcol{min-width:0}
+.chanrow .nm{display:block;font-size:14px;overflow-wrap:anywhere}
+.chanrow .hd{display:block;font-family:var(--mono);font-size:11px;color:var(--ink3);margin-top:3px;overflow-wrap:anywhere}
+.chanrow .hd + .hd{margin-top:2px}
 .rm{
   appearance:none;background:none;border:0;padding:6px 0;cursor:pointer;
   min-height:44px;font-size:12px;font-weight:600;color:var(--ink3);
