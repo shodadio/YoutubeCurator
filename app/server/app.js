@@ -26,6 +26,9 @@ const MAX_DRAIN = 8 * 1024 * 1024;
 // A roster this long is already unusual; past it, one click would mean thousands of outbound
 // requests, so it is refused by name rather than half-checked.
 const MAX_CHANNELS = 5000;
+// The page's copy of the reader's marks is capped the same way the library is. A copy past this is
+// not a save any more, and the first ones are the ones to lose.
+const MAX_MARKS = 5000;
 
 // The public folder holds exactly five kinds of file. The image and font types matter: these are
 // served with nosniff, so an icon or a face sent as opaque bytes is one the browser may refuse.
@@ -429,6 +432,46 @@ export function createApp({
           data,
           report: { channels: parsed.channels.length, skipped: parsed.skipped, format: parsed.format }
         });
+        return;
+      }
+
+      // A lost library takes its marks with it: the page puts the roster back from its own copy,
+      // and then asks for the saves and watched marks to be put back too. A saved video that is no
+      // longer in the store is put back whole, because a save older than a feed cannot be fetched
+      // again from anywhere.
+      if (route === '/api/marks/restore' && req.method === 'POST') {
+        const body = await readJson(req);
+        const { data } = current();
+        const list = value => (Array.isArray(value) ? value.slice(0, MAX_MARKS) : []);
+        const wasSaved = new Set(data.videos.filter(v => v.saved).map(v => v.id));
+        const wasWatched = new Set(data.videos.filter(v => v.watched).map(v => v.id));
+        const known = new Map(data.videos.map(v => [v.id, v]));
+
+        for (const record of list(body.saved)) {
+          const clean = normalise({ videos: [record] }).videos[0];
+          if (!clean) continue;
+          const video = known.get(clean.id);
+          if (video) { video.saved = true; continue; }
+          data.videos.push(Object.assign(clean, { saved: true }));
+          known.set(clean.id, clean);
+        }
+
+        const at = new Date().toISOString();
+        for (const mark of list(body.watched)) {
+          if (!mark || typeof mark.id !== 'string') continue;
+          const video = known.get(mark.id);
+          if (!video) continue;
+          video.watched = true;
+          video.watchedAt = typeof mark.watchedAt === 'string' && !Number.isNaN(Date.parse(mark.watchedAt))
+            ? new Date(mark.watchedAt).toISOString()
+            : at;
+        }
+
+        data.videos = normalise({ videos: data.videos }).videos;
+        const saved = data.videos.filter(v => v.saved && !wasSaved.has(v.id)).length;
+        const watched = data.videos.filter(v => v.watched && !wasWatched.has(v.id)).length;
+        if (saved || watched) saveStore(dataDir, data);
+        json(res, 200, { data, report: { saved, watched } });
         return;
       }
 

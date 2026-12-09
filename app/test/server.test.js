@@ -482,6 +482,38 @@ test('a video is saved, survives a check, and travels in a backup', async t => {
   assert.equal((await post(base, '/api/saved', { id: 'zzzzzzzzzzz', saved: true })).status, 404);
 });
 
+test('saved videos and watched marks come back when the library is gone', async t => {
+  const { base, dataDir } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const id = first.data.videos[0].id;
+  const other = first.data.videos[1].id;
+
+  // What the page keeps: one video it still has the whole record of, one it only knows the id of,
+  // and a watched mark. An id no library holds is not a video and is dropped.
+  const lost = { id: 'ccccccccccc', ch: B, title: 'Saved before the file was lost', published: '2026-11-01T10:00:00.000Z' };
+  const back = await (await post(base, '/api/marks/restore', {
+    saved: [lost, { id: other }, { id: 'not an id' }],
+    watched: [{ id, watchedAt: '2026-11-02T09:00:00.000Z' }, { id: 'zzzzzzzzzzz' }]
+  })).json();
+
+  assert.equal(back.report.saved, 2);
+  assert.equal(back.report.watched, 1);
+  const kept = back.data.videos.find(v => v.id === lost.id);
+  assert.equal(kept.saved, true, 'a saved video older than the feed is put back whole');
+  assert.equal(kept.title, 'Saved before the file was lost');
+  assert.equal(back.data.videos.find(v => v.id === id).watched, true);
+  assert.equal(back.data.videos.find(v => v.id === id).watchedAt, '2026-11-02T09:00:00.000Z');
+  assert.equal(back.data.videos.length, 3, 'the bad record is not in the library');
+
+  // It is on disk: the next start reads the same marks.
+  const stored = JSON.parse(fs.readFileSync(path.join(dataDir, 'youtubecurator.json'), 'utf8'));
+  assert.equal(stored.videos.filter(v => v.saved).length, 2);
+
+  const nothing = await (await post(base, '/api/marks/restore', {})).json();
+  assert.deepEqual(nothing.report, { saved: 0, watched: 0 });
+});
+
 test('a playhead is kept, clamped, and refused for a video that is not in the store', async t => {
   const { base } = await start(t);
   await post(base, '/api/roster', { text: CSV });

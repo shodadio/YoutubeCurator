@@ -1,0 +1,12 @@
+# Run the app with its library on a named volume. The container can be replaced — a new image, a
+# restart, a rebuild — and the volume, with the library in it, is left where it is.
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - library:/app/data
+
+volumes:
+  library:

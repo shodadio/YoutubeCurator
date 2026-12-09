@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { adoptLibrary } from '../server/adopt.js';
+
+function dirs(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'quiet-adopt-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const from = path.join(root, 'started-here', 'data');
+  const to = path.join(root, 'app', 'data');
+  fs.mkdirSync(from, { recursive: true });
+  return { root, from, to };
+}
+
+const writeLibrary = (dir, name = 'youtubecurator.json') =>
+  fs.writeFileSync(path.join(dir, name), JSON.stringify({ channels: [{ id: 'UCXuqSBlHAE6Xw-yeJA0Tunw', name: 'Kept' }] }));
+
+test('a library in the folder the app was started from moves beside the app', t => {
+  const { from, to } = dirs(t);
+  writeLibrary(from);
+  fs.writeFileSync(path.join(from, 'positions.json'), '{"aaaaaaaaaaa":120}');
+  fs.mkdirSync(path.join(from, 'youtubecurator-backups'));
+  fs.writeFileSync(path.join(from, 'youtubecurator-backups', 'youtubecurator-2026-12-01.json'), '{}');
+
+  assert.equal(adoptLibrary(from, to), true);
+  assert.equal(fs.existsSync(path.join(to, 'youtubecurator.json')), true);
+  assert.equal(fs.existsSync(path.join(to, 'positions.json')), true, 'the playheads come too');
+  assert.equal(fs.existsSync(path.join(to, 'youtubecurator-backups')), true, 'and the daily copies');
+  assert.equal(fs.existsSync(path.join(from, 'youtubecurator.json')), false, 'moved, not copied, so a reset stays done');
+});
+
+test('an older library name is a library too', t => {
+  const { from, to } = dirs(t);
+  writeLibrary(from, 'quiet.json');
+  assert.equal(adoptLibrary(from, to), true);
+  assert.equal(fs.existsSync(path.join(to, 'quiet.json')), true);
+});
+
+test('a library already beside the app wins, and nothing moves', t => {
+  const { from, to } = dirs(t);
+  writeLibrary(from);
+  fs.mkdirSync(to, { recursive: true });
+  writeLibrary(to);
+
+  assert.equal(adoptLibrary(from, to), false);
+  assert.equal(fs.existsSync(path.join(from, 'youtubecurator.json')), true);
+});
+
+test('a start folder with no library is left alone', t => {
+  const { from, to } = dirs(t);
+  writeLibrary(from, 'notes.json');
+  assert.equal(adoptLibrary(from, to), false);
+  assert.equal(fs.existsSync(to), false, 'no folder is made for nothing');
+});
+
+test('the same folder twice is a no-op', t => {
+  const { from } = dirs(t);
+  writeLibrary(from);
+  assert.equal(adoptLibrary(from, from), false);
+  assert.equal(fs.existsSync(path.join(from, 'youtubecurator.json')), true);
+});
+
+test('a file the fixed folder already holds is not overwritten', t => {
+  const { from, to } = dirs(t);
+  writeLibrary(from);
+  fs.writeFileSync(path.join(from, 'notes.txt'), 'old');
+  fs.mkdirSync(to, { recursive: true });
+  fs.writeFileSync(path.join(to, 'notes.txt'), 'new');
+
+  assert.equal(adoptLibrary(from, to), true);
+  assert.equal(fs.readFileSync(path.join(to, 'notes.txt'), 'utf8'), 'new');
+  assert.equal(fs.existsSync(path.join(to, 'youtubecurator.json')), true);
+  assert.equal(fs.existsSync(path.join(from, 'notes.txt')), true, 'a file the fixed folder already has is left where it is');
+});
