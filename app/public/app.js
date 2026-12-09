@@ -606,9 +606,7 @@ function screenSettings() {
         '<div class="sub">One request per channel, only when you open it. Nothing runs in the background, ever.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.refreshOnOpen + '" data-set="refreshOnOpen" aria-label="Refresh when I open the app"></button></div>' +
       '<div class="setrow"><div><div class="label">Channels</div>' +
-        '<div class="sub">' + channels.length + ' in your roster. Import replaces the roster; videos already stored are kept.</div></div>' +
-        '<button class="btn" data-import="1">Import</button>' +
-        '<input class="file" id="roster-file" type="file" accept=".csv,.opml,text/csv,text/plain,text/xml" /></div>' +
+        '<div class="sub">' + channels.length + ' in your roster. Add, remove or import them under Roster.</div></div></div>' +
       '<p class="datanote">' + (state.data.meta.lastChecked
         ? 'Last checked ' + ago(state.data.meta.lastChecked) + '.'
         : 'Nothing has been checked yet.') + '</p>' +
@@ -675,8 +673,11 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section"><h2>Roster</h2>' +
-      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in All, labelled as ' +
-        'coming from a removed channel. Snoozing keeps it out of checks for a week.</p>' +
+      '<p class="hint">Order is alphabetical. Import replaces the roster; videos already stored are kept. ' +
+        'Removing a channel keeps its videos in All, labelled as coming from a removed channel. ' +
+        'Snoozing keeps it out of checks for a week.</p>' +
+      '<div class="actions"><button class="btn" data-import="1">Import</button>' +
+        '<input class="file" id="roster-file" type="file" accept=".csv,.opml,text/csv,text/plain,text/xml" /></div>' +
       '<div class="tools"><input class="search" id="channel-add" type="text" ' +
         'placeholder="Paste a channel link or @handle" aria-label="Add a channel by its address" /></div>' +
       '<div class="actions"><button class="btn" data-add-channel="1">Add the channel</button></div>' +

@@ -83,7 +83,7 @@ across checks.
 
 ## Your roster
 
-Settings → Checking → Import takes `subscriptions.csv` from Google Takeout
+Settings → Roster → Import takes `subscriptions.csv` from Google Takeout
 (YouTube and YouTube Music → subscriptions → `subscriptions.csv`) or an OPML export. Importing
 replaces the roster and keeps the videos already stored.
 

@@ -26,7 +26,7 @@ Nothing is polled in the background: a check happens when you open the app, if y
 
 ## Your roster
 
-Settings → Checking → Import takes `subscriptions.csv` from Google Takeout
+Settings → Roster → Import takes `subscriptions.csv` from Google Takeout
 (YouTube and YouTube Music → subscriptions → subscriptions.csv), or an OPML export. Importing
 replaces the roster; videos already stored are kept.
 
