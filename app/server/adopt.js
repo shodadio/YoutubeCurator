@@ -8,6 +8,18 @@ import path from 'node:path';
 const LIBRARY = ['youtubecurator.json', 'quiet.json'];
 const holdsLibrary = dir => LIBRARY.some(name => fs.existsSync(path.join(dir, name)));
 
+// A rename works inside one disk only. Across disks it fails, and a failure swallowed here would
+// open the fixed folder as an empty library. So a copy takes over, and the old entry goes once the
+// new one is written.
+function moveEntry(from, to) {
+  try {
+    fs.renameSync(from, to);
+  } catch {
+    fs.cpSync(from, to, { recursive: true });
+    fs.rmSync(from, { recursive: true, force: true });
+  }
+}
+
 // Moved, not copied: a copy left behind would put the library back after someone deleted it on
 // purpose. A library already in the fixed folder wins, so a move never overwrites a newer one.
 // The folder itself stays where it was — it is empty, and harmless.
@@ -17,7 +29,7 @@ export function adoptLibrary(from, to) {
     fs.mkdirSync(to, { recursive: true });
     for (const name of fs.readdirSync(from)) {
       const target = path.join(to, name);
-      if (!fs.existsSync(target)) fs.renameSync(path.join(from, name), target);
+      if (!fs.existsSync(target)) moveEntry(path.join(from, name), target);
     }
     return true;
   } catch {

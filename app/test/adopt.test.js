@@ -31,6 +31,32 @@ test('a library in the folder the app was started from moves beside the app', t 
   assert.equal(fs.existsSync(path.join(from, 'youtubecurator.json')), false, 'moved, not copied, so a reset stays done');
 });
 
+test('a library on another disk is copied over, then deleted', t => {
+  const { from, to } = dirs(t);
+  writeLibrary(from);
+  fs.writeFileSync(path.join(from, 'positions.json'), '{"aaaaaaaaaaa":120}');
+  fs.mkdirSync(path.join(from, 'youtubecurator-backups'));
+  fs.writeFileSync(path.join(from, 'youtubecurator-backups', 'youtubecurator-2026-12-01.json'), '{}');
+
+  // Another disk answers a rename with EXDEV. It is patched here because every folder a test can
+  // make sits on this one disk, and the old folder went empty in silence when the rename failed.
+  const rename = fs.renameSync;
+  fs.renameSync = () => {
+    const error = new Error('EXDEV: cross-device link not permitted');
+    error.code = 'EXDEV';
+    throw error;
+  };
+  try {
+    assert.equal(adoptLibrary(from, to), true);
+  } finally {
+    fs.renameSync = rename;
+  }
+
+  assert.deepEqual(fs.readdirSync(to).sort(), ['positions.json', 'youtubecurator-backups', 'youtubecurator.json']);
+  assert.deepEqual(fs.readdirSync(path.join(to, 'youtubecurator-backups')), ['youtubecurator-2026-12-01.json'], 'the daily copies come too');
+  assert.deepEqual(fs.readdirSync(from), [], 'the old copies leave once the new ones are written');
+});
+
 test('an older library name is a library too', t => {
   const { from, to } = dirs(t);
   writeLibrary(from, 'quiet.json');
