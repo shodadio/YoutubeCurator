@@ -32,7 +32,8 @@ export function adoptLibrary(from, to) {
       if (!fs.existsSync(target)) moveEntry(path.join(from, name), target);
     }
     return true;
-  } catch {
+  } catch (error) {
+    console.warn('Library not moved from ' + from + ': ' + error.message);
     return false;
   }
 }
