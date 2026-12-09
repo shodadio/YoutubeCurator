@@ -57,6 +57,34 @@ test('a library on another disk is copied over, then deleted', t => {
   assert.deepEqual(fs.readdirSync(from), [], 'the old copies leave once the new ones are written');
 });
 
+test('a move that cannot finish says which folder failed, and why', t => {
+  const { from, to } = dirs(t);
+  writeLibrary(from);
+
+  // The rename fails as it does across disks, and the copy fails too, so the move cannot finish.
+  const rename = fs.renameSync;
+  const copy = fs.cpSync;
+  const warn = console.warn;
+  const said = [];
+  fs.renameSync = () => { throw new Error('EXDEV: cross-device link not permitted'); };
+  fs.cpSync = () => { throw new Error('ENOSPC: no space left on device'); };
+  console.warn = line => said.push(String(line));
+  let adopted;
+  try {
+    adopted = adoptLibrary(from, to);
+  } finally {
+    fs.renameSync = rename;
+    fs.cpSync = copy;
+    console.warn = warn;
+  }
+
+  assert.equal(adopted, false);
+  assert.equal(said.length, 1, 'one line, not a repeated alarm');
+  assert.ok(said[0].includes(from), 'the line names the folder it could not move: ' + said[0]);
+  assert.match(said[0], /no space left on device/);
+  assert.equal(fs.existsSync(path.join(from, 'youtubecurator.json')), true, 'the library is still where it was');
+});
+
 test('an older library name is a library too', t => {
   const { from, to } = dirs(t);
   writeLibrary(from, 'quiet.json');
