@@ -11,9 +11,9 @@ node server/index.js          # or: npm start
 
 Then open <http://localhost:4173>. Node 20 or newer; there are no dependencies to install.
 
-The library lives in `data/youtubecurator.json` next to the app. Delete it — or use Settings →
-Danger — to start again. The roster is also kept in the browser, so a deleted file comes back
-with its channels; Reset forgets that copy too. A library left under the old `quiet.json` name is
+The library lives in `data/youtubecurator.json` next to the app, not in the folder you started the
+command from; a library found there is moved into place on the first start. Delete it — or use Settings → Danger — to start again. The roster, your saved videos and your watched marks are also kept in
+the browser, so a deleted or rebuilt library comes back with them; Reset forgets that copy too. A library left under the old `quiet.json` name is
 moved into place on the first run. If the move is refused, it is read where it is and Settings
 says why.
 
@@ -26,7 +26,7 @@ Nothing is polled in the background: a check happens when you open the app, if y
 
 ## Your roster
 
-Settings → Checking → Import takes `subscriptions.csv` from Google Takeout
+Settings → Roster → Import takes `subscriptions.csv` from Google Takeout
 (YouTube and YouTube Music → subscriptions → subscriptions.csv), or an OPML export. Importing
 replaces the roster; videos already stored are kept.
 

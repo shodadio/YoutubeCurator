@@ -28,6 +28,16 @@ test('the player and the roll load with no page to draw into', async () => {
   assert.equal(typeof roll.rollTarget, 'function');
 });
 
+// The copy has to run before the app reads the library, or it is put back after the app has already
+// drawn an empty one.
+test('the page loads the copy before the app', () => {
+  const page = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const copy = page.indexOf('/library-copy.js');
+  const app = page.indexOf('/app.js');
+  assert.ok(copy > -1, 'the copy script is on the page');
+  assert.ok(app > copy, 'and it is loaded first');
+});
+
 test('the install manifest names the app and its pictures', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.display, 'standalone');

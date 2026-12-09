@@ -26,6 +26,18 @@ const MAX_DRAIN = 8 * 1024 * 1024;
 // A roster this long is already unusual; past it, one click would mean thousands of outbound
 // requests, so it is refused by name rather than half-checked.
 const MAX_CHANNELS = 5000;
+// The page's copy of the reader's marks is capped the same way the library is. A copy past this is
+// not a save any more, and the first ones are the ones to lose.
+const MAX_MARKS = 5000;
+
+// A note about a channel that has left the roster is about a channel nothing will check again.
+// It leaves with the channel: kept, New could name more failures than it has channels to check.
+function pruneNotes(data) {
+  const meta = data.meta || (data.meta = {});
+  const onRoster = new Set(data.channels.map(c => c.id));
+  meta.feedErrors = (meta.feedErrors || []).filter(e => e && onRoster.has(e.ch));
+  meta.missed = (meta.missed || []).filter(m => m && onRoster.has(m.ch));
+}
 
 // The public folder holds exactly five kinds of file. The image and font types matter: these are
 // served with nosniff, so an icon or a face sent as opaque bytes is one the browser may refuse.
@@ -424,11 +436,52 @@ export function createApp({
           const prior = data.channels.find(x => x.id === c.id);
           return Object.assign({}, c, { snoozedUntil: prior ? prior.snoozedUntil : '' });
         });
+        pruneNotes(data);
         saveStore(dataDir, data);
         json(res, 200, {
           data,
           report: { channels: parsed.channels.length, skipped: parsed.skipped, format: parsed.format }
         });
+        return;
+      }
+
+      // A lost library takes its marks with it: the page puts the roster back from its own copy,
+      // and then asks for the saves and watched marks to be put back too. A saved video that is no
+      // longer in the store is put back whole, because a save older than a feed cannot be fetched
+      // again from anywhere.
+      if (route === '/api/marks/restore' && req.method === 'POST') {
+        const body = await readJson(req);
+        const { data } = current();
+        const list = value => (Array.isArray(value) ? value.slice(0, MAX_MARKS) : []);
+        const wasSaved = new Set(data.videos.filter(v => v.saved).map(v => v.id));
+        const wasWatched = new Set(data.videos.filter(v => v.watched).map(v => v.id));
+        const known = new Map(data.videos.map(v => [v.id, v]));
+
+        for (const record of list(body.saved)) {
+          const clean = normalise({ videos: [record] }).videos[0];
+          if (!clean) continue;
+          const video = known.get(clean.id);
+          if (video) { video.saved = true; continue; }
+          data.videos.push(Object.assign(clean, { saved: true }));
+          known.set(clean.id, clean);
+        }
+
+        const at = new Date().toISOString();
+        for (const mark of list(body.watched)) {
+          if (!mark || typeof mark.id !== 'string') continue;
+          const video = known.get(mark.id);
+          if (!video) continue;
+          video.watched = true;
+          video.watchedAt = typeof mark.watchedAt === 'string' && !Number.isNaN(Date.parse(mark.watchedAt))
+            ? new Date(mark.watchedAt).toISOString()
+            : at;
+        }
+
+        data.videos = normalise({ videos: data.videos }).videos;
+        const saved = data.videos.filter(v => v.saved && !wasSaved.has(v.id)).length;
+        const watched = data.videos.filter(v => v.watched && !wasWatched.has(v.id)).length;
+        if (saved || watched) saveStore(dataDir, data);
+        json(res, 200, { data, report: { saved, watched } });
         return;
       }
 
@@ -440,6 +493,7 @@ export function createApp({
         const channel = data.channels.find(c => c.id === body.id);
         if (!channel) { json(res, 404, { error: 'No such channel in the roster.' }); return; }
         data.channels = data.channels.filter(c => c.id !== body.id);
+        pruneNotes(data);
         saveStore(dataDir, data);
         json(res, 200, { data });
         return;

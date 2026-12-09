@@ -4,7 +4,8 @@ FROM node:22-slim
 WORKDIR /app
 COPY app/ ./
 
-# The library is written to data/ under the working directory, so the node user must own it.
+# The library is written to data/ beside the app, so the node user must own it. Mount a volume
+# here (the compose file does) or the folder is part of the container and goes when it does.
 RUN mkdir -p data && chown node:node data
 
 USER node

@@ -26,9 +26,24 @@ that.
 On a phone the page carries an install manifest, so it can be added to the home screen and opens
 without browser chrome. It still needs the server on this machine.
 
-The library is written to `app/data/youtubecurator.json`. Delete that file, or use Settings →
-Danger, to start again. The roster you imported is kept in the browser as well, so a deleted file
-comes back with its channels; Reset forgets that copy too.
+The library is written to `app/data/youtubecurator.json`, beside the app rather than beside the
+folder you started it from: change folder, and you still open the same library. `YOUTUBECURATOR_DATA`
+names another folder, for a machine that keeps its data apart from the code. A library left in the
+folder you started the command from is moved beside the app on the first start. Delete the file, or
+use Settings → Danger, to start again. The roster, your saved videos and your watched marks are kept in
+the browser as well, so a deleted file comes back with them; Reset forgets that copy too.
+
+In Docker the folder is inside the container, and a container that is replaced takes it with it.
+Give it a volume and the library outlives the container:
+
+```sh
+docker compose up --build        # the compose file mounts a named volume at /app/data
+
+docker run -v youtubecurator-data:/app/data -p 8080:8080 youtubecurator
+```
+
+A host that gives every start a new machine and no disk cannot keep any file; there, the browser
+copy is the only thing that comes back, and Settings → Your data → Export is the other net.
 
 ## The four screens
 
@@ -68,7 +83,7 @@ across checks.
 
 ## Your roster
 
-Settings → Checking → Import takes `subscriptions.csv` from Google Takeout
+Settings → Roster → Import takes `subscriptions.csv` from Google Takeout
 (YouTube and YouTube Music → subscriptions → `subscriptions.csv`) or an OPML export. Importing
 replaces the roster and keeps the videos already stored.
 

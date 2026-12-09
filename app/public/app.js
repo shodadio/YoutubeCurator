@@ -153,8 +153,11 @@ function unreadVideos() {
     v.id === state.open || !(state.data.settings.hideWatched && v.watched));
 }
 
+// The store keeps what the last check learned about a channel that has since left the roster.
+// New counts only the channels it can still check, so it never names more failures than it has.
 function failures() {
-  return state.data.meta.feedErrors || [];
+  const onRoster = new Set(state.data.channels.map(c => c.id));
+  return (state.data.meta.feedErrors || []).filter(e => e && onRoster.has(e.ch));
 }
 
 // ---------- rows ----------
@@ -603,9 +606,7 @@ function screenSettings() {
         '<div class="sub">One request per channel, only when you open it. Nothing runs in the background, ever.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.refreshOnOpen + '" data-set="refreshOnOpen" aria-label="Refresh when I open the app"></button></div>' +
       '<div class="setrow"><div><div class="label">Channels</div>' +
-        '<div class="sub">' + channels.length + ' in your roster. Import replaces the roster; videos already stored are kept.</div></div>' +
-        '<button class="btn" data-import="1">Import</button>' +
-        '<input class="file" id="roster-file" type="file" accept=".csv,.opml,text/csv,text/plain,text/xml" /></div>' +
+        '<div class="sub">' + channels.length + ' in your roster. Add, remove or import them under Roster.</div></div></div>' +
       '<p class="datanote">' + (state.data.meta.lastChecked
         ? 'Last checked ' + ago(state.data.meta.lastChecked) + '.'
         : 'Nothing has been checked yet.') + '</p>' +
@@ -672,8 +673,11 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section"><h2>Roster</h2>' +
-      '<p class="hint">Order is alphabetical. Removing a channel keeps its videos in All, labelled as ' +
-        'coming from a removed channel. Snoozing keeps it out of checks for a week.</p>' +
+      '<p class="hint">Order is alphabetical. Import replaces the roster; videos already stored are kept. ' +
+        'Removing a channel keeps its videos in All, labelled as coming from a removed channel. ' +
+        'Snoozing keeps it out of checks for a week.</p>' +
+      '<div class="actions"><button class="btn" data-import="1">Import</button>' +
+        '<input class="file" id="roster-file" type="file" accept=".csv,.opml,text/csv,text/plain,text/xml" /></div>' +
       '<div class="tools"><input class="search" id="channel-add" type="text" ' +
         'placeholder="Paste a channel link or @handle" aria-label="Add a channel by its address" /></div>' +
       '<div class="actions"><button class="btn" data-add-channel="1">Add the channel</button></div>' +
@@ -915,6 +919,26 @@ function toast(message, action) {
     el.classList.remove('show');
     toastAction = null;
   }, action ? 9000 : 2400);
+}
+
+// A phone's installed app has no back button, and following the link to the file swaps the screen
+// for a download with no way out. So the copy is fetched in place and handed over as a file: the
+// screen stays where it is, and the copy still lands in Downloads.
+async function downloadCopy() {
+  try {
+    const res = await fetch('/api/export');
+    if (!res.ok) throw new Error('The copy could not be made. The server answered ' + res.status + '.');
+    const named = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '');
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(await res.blob());
+    link.href = url;
+    link.download = named ? named[1] : 'youtubecurator-backup.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('Copy saved to your downloads');
+  } catch (error) { toast(error.message); }
 }
 
 async function undoWatched(marks) {
@@ -1235,7 +1259,7 @@ document.addEventListener('click', event => {
   if (importButton) { const input = $('#roster-file'); if (input) input.click(); return; }
 
   const exportButton = event.target.closest('[data-export]');
-  if (exportButton) { window.location.href = '/api/export'; return; }
+  if (exportButton) { downloadCopy(); return; }
 
   const snapshotButton = event.target.closest('[data-snapshot-restore]');
   if (snapshotButton) {
