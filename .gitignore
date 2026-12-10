@@ -6,6 +6,8 @@
 /prototype/
 /shodadio-Thenewscurator-*/
 /skills-lock.json
+/artifacts/
+/curate-reader/
 
 # OS and editor noise: stray files from opening the folder elsewhere.
 .DS_Store
