@@ -97,8 +97,8 @@ A quiet turn: no ranked chips, the standing line stays.
 
 ## Git: work lands through a branch, never straight onto `main`
 
-`main` is what ships. Publish builds the image on every push to it, so a commit on `main` is a
-release. Work reaches it by merge, not by push.
+`main` is what ships. No job builds or deploys it: a push to `main` runs the tests and nothing
+else. A release is a manual step. Work reaches `main` by merge, not by push.
 
 Without the owner's explicit yes, never:
 
