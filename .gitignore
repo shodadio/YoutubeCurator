@@ -9,6 +9,9 @@
 /artifacts/
 /curate-reader/
 
+# Installed packages: the checks need them, git does not keep them.
+node_modules/
+
 # OS and editor noise: stray files from opening the folder elsewhere.
 .DS_Store
 Thumbs.db
