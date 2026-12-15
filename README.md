@@ -51,15 +51,16 @@ copy is the only thing that comes back, and Settings → Your data → Export is
   Anything you started and did not finish waits at the top of this screen, so picking it up again
   does not mean scrolling All. *Mark all watched* is the one press that can empty a screen, so it
   offers **Undo** while its note is up.
-- **All** — everything known, in chronological order, one row per video: a small picture, the
-  channel, the title and how old it is. Tapping a row plays it in that row's place, and a bar
-  above the tabs brings you back to whatever is playing. Search filters titles and channels; two
-  switches narrow it to *Unwatched only* or put *Oldest first*; one *All channels* button opens a
-  searchable list of the roster. The list arrives a screenful at a time, so a library of a few
-  thousand videos is not drawn in one go.
-- **Saved** — the videos you kept, newest first, with the same search box as All. Every card
-  and the player carry a Save button; saving does not move a video, and marking one watched does
-  not remove it from here.
+- **All** — everything known, in chronological order, one panel per video: the picture across
+  the width, the title under it, and one line below with the channel, the age, a bookmark and a
+  *More* menu. Tapping a panel plays it in that panel's place, and a bar above the tabs brings
+  you back to whatever is playing. Search filters titles and channels; two switches narrow it to
+  *Unwatched only* or put *Oldest first*; one *All channels* button opens a searchable list of the
+  roster. The list arrives a screenful at a time, so a library of a few thousand videos is not
+  drawn in one go.
+- **Saved** — the videos you kept, newest first, with the same search box as All. Every panel and
+  the player carry a bookmark; saving does not move a video, and marking one watched does not
+  remove it from here.
 - **Settings** — reached from the top bar rather than the tabs, because it is a place you
   configure, not a list you watch. Roster import, which player to use, SponsorBlock, auto-roll
   (play the next video when one ends, and keeps going through All when the current screen runs
@@ -94,6 +95,12 @@ id, so it is looked up once from YouTube's own page; the next check gives the ch
 Snoozing a channel keeps it out of every check for a week without unsubscribing, and it stays on
 the roster. Removing one takes it off the roster and leaves its videos in All, labelled as coming
 from a removed channel.
+
+A panel's *More* menu, the player and the bar above the tabs carry Unsubscribe: one press takes
+that channel off the roster for good, and the note that follows opens the channel's own page on
+youtube.com in a new window. That page is where the subscription itself is ended. YoutubeCurator
+never touches your YouTube account, so a channel unsubscribed here is still subscribed there, and
+YouTube will not say it was changed.
 
 ## The three players
 

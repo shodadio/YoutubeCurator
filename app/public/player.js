@@ -88,8 +88,8 @@ function askInstance(host, id) {
   });
 }
 
-export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, startAt = 0,
-  onWatched, onClose, onNotice, onSwitchSource, onFinished, onSave, onPosition }) {
+export function createPlayer({ el, video, channel, settings, ytdlp, beginPlay = false, startAt = 0,
+  onWatched, onClose, onNotice, onSwitchSource, onFinished, onSave, onPosition, onUnsubscribe }) {
   const state = {
     segments: [],
     segState: 'loading',
@@ -124,7 +124,11 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       '<button class="btn" data-act="close">Close</button>' +
     '</div>' +
     (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
-      ' <button class="tlink" data-act="restart">Start over</button></p>' : '');
+      ' <button class="tlink" data-act="restart">Start over</button></p>' : '') +
+    // The press that cannot be taken back sits apart from the four controls, and only for a
+    // channel still on the roster: a channel that left has nothing left to unsubscribe from.
+    (onUnsubscribe ? '<p class="datanote unsub-note"><button class="unsub" data-act="unsub">' +
+      'Unsubscribe from ' + esc(channel ? channel.name : 'this channel') + '</button></p>' : '');
 
   const stage = el.querySelector('.stage');
   const strip = el.querySelector('.strip');
@@ -556,6 +560,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       if (!seekTo(0)) onNotice('This player cannot jump back to the start \u2014 reload the page, or pick another source.');
     }
     else if (act === 'close') onClose();
+    else if (act === 'unsub') onUnsubscribe();
     else if (act === 'retry') mountPiped();
     else if (act === 'use-youtube') onSwitchSource('youtube');
   });
