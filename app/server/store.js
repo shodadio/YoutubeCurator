@@ -97,6 +97,9 @@ export function normalise(raw) {
         id,
         ch: typeof v.ch === 'string' ? v.ch : '',
         title: typeof v.title === 'string' && v.title.trim() ? v.title.trim() : id,
+        // The opening of the video's own description, kept to one brief line for the peek under
+        // the title. It is not the description: the feed's full text is never kept here.
+        desc: typeof v.desc === 'string' ? v.desc.replace(/\s+/g, ' ').trim().slice(0, 240) : '',
         published: isIsoDate(v.published) ? new Date(v.published).toISOString() : '',
         watched: v.watched === true,
         // When it was marked, so the library can say "watched on Tuesday" and not only "watched".
@@ -192,6 +195,8 @@ export function mergeVideos(existing, incoming, { perChannel = 15, total = 5000 
     const prior = byId.get(v.id);
     if (prior) {
       byId.set(v.id, Object.assign({}, v, {
+        // A feed that answers with no description does not blank the peek the video already had.
+        desc: v.desc || prior.desc || '',
         watched: prior.watched === true,
         saved: prior.saved === true,
         resume: Number.isFinite(prior.resume) ? prior.resume : 0

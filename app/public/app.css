@@ -126,10 +126,16 @@ button{touch-action:manipulation}
 }
 .lede-sub{margin:10px 0 0;font-size:13px;line-height:1.55;color:var(--ink3);max-width:54ch}
 
+/* A rule and a gap between panels: one panel ends at the line, and the next begins below it.
+   A day heading draws its own line, so a panel under one takes no second rule. */
+.list{margin-top:16px;display:flex;flex-direction:column}
+.list > * + *{margin-top:24px}
+.list > .row + .row{padding-top:22px;border-top:1px solid var(--line)}
+.list > .day + *{margin-top:14px}
+.tools + .list,.chanbar + .list{margin-top:10px}
+
 /* ---- one video, one panel: the picture across the width, the title under it, and one bar
    at the foot with the channel and the age on the left and the marks on the right ---- */
-.list{margin-top:16px;display:flex;flex-direction:column;gap:22px}
-.tools + .list,.chanbar + .list{margin-top:10px}
 .row{position:relative}
 .row-hit{
   appearance:none;display:block;width:100%;padding:0;
@@ -149,13 +155,20 @@ button{touch-action:manipulation}
    a screen of its own. */
 .row-title{
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
-  margin-top:10px;font-family:var(--display);font-size:17px;line-height:1.25;
+  margin-top:10px;font-family:var(--display);font-size:15px;line-height:1.25;
   font-weight:700;letter-spacing:-.006em;color:var(--ink);overflow-wrap:anywhere;
 }
 .row-hit:hover .row-title{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+/* The peek is one opening of the description under the title: two lines at most, so a wordy
+   description never pushes the panel taller than its picture and its title. */
+.row-desc{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  margin-top:6px;font-family:var(--display);font-size:12.5px;line-height:1.45;
+  font-weight:500;color:var(--meta);overflow-wrap:anywhere;
+}
 .row-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
 .row-meta{
-  display:block;min-width:0;font-family:var(--display);font-size:13px;line-height:1.4;
+  display:block;min-width:0;font-family:var(--display);font-size:12.5px;line-height:1.4;
   font-weight:500;color:var(--meta);font-variant-numeric:tabular-nums;cursor:pointer;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
@@ -173,7 +186,7 @@ button{touch-action:manipulation}
 .row.is-seen .row-title{color:var(--ink3)}
 .row.is-open{padding:0 0 4px}
 
-.day{display:flex;align-items:center;gap:12px;margin:0}
+.day{display:flex;align-items:center;gap:12px}
 .day span{
   font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
   color:var(--ink3);flex:none;

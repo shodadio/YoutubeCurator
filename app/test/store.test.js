@@ -186,6 +186,27 @@ test('a playhead bookmark survives the store and a check, and new videos start a
   assert.equal(fresh.videos[0].resume, 0);
 });
 
+test('a peek under the title survives a check and is kept brief', () => {
+  const cleaned = normalise({
+    videos: [{
+      id: 'aaaaaaaaaaa', ch: A, title: 'Long one', desc: '  What  it is\nabout  ',
+      published: '2026-12-05T18:00:00Z'
+    }]
+  });
+  assert.equal(cleaned.videos[0].desc, 'What it is about');
+
+  const merged = mergeVideos(cleaned.videos, [video('aaaaaaaaaaa', A, '2026-12-05T18:00:00.000Z')]);
+  assert.equal(merged.videos[0].desc, 'What it is about', 'a feed with no description must not blank the peek');
+
+  const capped = normalise({
+    videos: [{
+      id: 'bbbbbbbbbbb', ch: A, title: 'Longer', desc: 'a '.repeat(400),
+      published: '2026-12-06T18:00:00Z'
+    }]
+  });
+  assert.ok(capped.videos[0].desc.length <= 240, 'the peek is capped');
+});
+
 test('a playhead out of range is pulled back into one day', () => {
   const cleaned = normalise({
     videos: [

@@ -82,6 +82,10 @@ Each channel on the roster is read once per check from YouTube's own Atom feed
 the channel's newest fifteen videos; the app stores what it has seen and keeps watched marks
 across checks.
 
+Each video also keeps the opening of its own description, as a brief peek under its title. A
+video already stored gains it on the next check while it is still among the channel's newest
+fifteen; anything older than that never gets one.
+
 ## Your roster
 
 Settings → Roster → Import takes `subscriptions.csv` from Google Takeout

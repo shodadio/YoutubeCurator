@@ -22,6 +22,8 @@ export function buildBackup(data, now = new Date()) {
       })),
       videos: data.videos.map(v => ({
         id: v.id, ch: v.ch, title: v.title, published: v.published,
+        // The peek travels with the copy; a build that does not know it drops the field.
+        desc: typeof v.desc === 'string' ? v.desc : '',
         watched: v.watched === true, saved: v.saved === true,
         // The date is a nicety, not a requirement: a copy from a build that had no date still
         // restores, and reads as undated.

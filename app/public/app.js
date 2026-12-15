@@ -197,6 +197,9 @@ function cardHTML(video) {
           : '') +
       '</span>' +
       '<span class="row-title">' + esc(video.title) + '</span>' +
+      // A brief peek at what the video is about, under its title: the opening of the channel's
+      // own description, and nothing when the feed carried none.
+      (video.desc ? '<span class="row-desc">' + esc(video.desc) + '</span>' : '') +
     '</button>' +
     '<div class="row-foot">' +
       // The channel and the age open the video as well: the whole panel is the tap target, so a
@@ -339,8 +342,11 @@ function screenNew() {
   }
 
   const unread = unreadVideos();
+  // The count names the whole roster it came from: one row for each channel with something
+  // waiting, out of every channel on the roster. What failed or is out of reach is named in
+  // Settings, beside the check that knows about it.
   const head = '<div class="lede"><h1>New</h1>' +
-    '<span class="tally">' + unread.length + ' waiting</span></div>';
+    '<span class="tally">' + unread.length + ' of ' + channels.length + ' waiting</span></div>';
 
   if (state.checking) {
     // A second try at a few failed channels asks fewer than the whole roster, so the bar follows
@@ -359,16 +365,6 @@ function screenNew() {
   }
 
   const failed = failures();
-  const missed = state.data.meta.missed || [];
-  const failureLine = (failed.length
-    ? '<p class="datanote">' + failed.length + ' channel' + (failed.length === 1 ? '' : 's') +
-      ' could not be checked just now' + (failed.length === channels.length ? '' : ' out of ' + channels.length) +
-      '. ' + (failed.length === 1 ? 'It is' : 'They are') + ' listed in settings.</p>'
-    : '') + (missed.length
-    ? '<p class="datanote">' + missed.length + ' channel' + (missed.length === 1 ? '' : 's') +
-      ' posted more than one check can see, so something older is not here. Settings names ' +
-      (missed.length === 1 ? 'it' : 'them') + '.</p>'
-    : '');
   const shelf = continueShelf();
 
   if (!unread.length) {
@@ -384,16 +380,12 @@ function screenNew() {
       : 'You are caught up. ' + channels.length + ' channel' + (channels.length === 1 ? ' was' : 's were') + ' checked ' +
         (state.data.meta.lastChecked ? ago(state.data.meta.lastChecked) : 'on this visit') +
         ' and none of them posted anything you have not seen.';
-    return head + shelf + '<div class="empty"><h3>' + headline + '</h3><p>' + body + '</p>' +
-      failureLine + '</div>';
+    return head + shelf + '<div class="empty"><h3>' + headline + '</h3><p>' + body + '</p></div>';
   }
 
   // Marking everything watched clears the screen, so the control waits at the end of the list
   // rather than beside the heading, where a stray thumb could reach it before reading anything.
-  return head +
-    '<p class="lede-sub">' + unread.length + ' of your ' + channels.length +
-    ' channels have something you have not watched. One row each \u2014 the newest thing they made.</p>' +
-    failureLine + shelf +
+  return head + shelf +
     '<div class="list">' + unread.map(cardHTML).join('') + '</div>' +
     '<div class="list-end"><button class="tlink" data-markall="1">Mark all watched</button></div>';
 }
@@ -605,10 +597,15 @@ function setSheet(open) {
 function failuresList() {
   const failed = failures();
   if (!failed.length) return '';
-  return '<ul class="failures">' + failed.map(f => {
-    const channel = chanOf(f.ch);
-    return '<li>' + esc(channel ? channel.name : f.ch) + ' <span class="why">\u2014 ' + esc(f.message) + '</span></li>';
-  }).join('') + '</ul>' +
+  const total = state.data.channels.length;
+  // The count is the summary the New screen used to carry: a failure is explained here, beside
+  // the list of channels it belongs to.
+  return '<p class="datanote">' + failed.length + ' channel' + (failed.length === 1 ? '' : 's') +
+    ' could not be checked just now' + (failed.length === total ? '' : ' out of ' + total) + '.</p>' +
+    '<ul class="failures">' + failed.map(f => {
+      const channel = chanOf(f.ch);
+      return '<li>' + esc(channel ? channel.name : f.ch) + ' <span class="why">\u2014 ' + esc(f.message) + '</span></li>';
+    }).join('') + '</ul>' +
     '<div class="actions"><button class="btn" data-retry-failed="1">Check these again</button></div>';
 }
 
@@ -617,9 +614,10 @@ function failuresList() {
 function missedList() {
   const missed = state.data.meta.missed || [];
   if (!missed.length) return '';
-  return '<p class="datanote">These channels answered with a full feed whose oldest video was newer than ' +
-    'anything already here. They posted more than fifteen since the last check, and YoutubeCurator cannot ' +
-    'reach the rest:</p>' +
+  return '<p class="datanote">' + missed.length + ' channel' + (missed.length === 1 ? '' : 's') +
+    ' posted more than one check can see, so something older is not here. Each answered with a full ' +
+    'feed whose oldest video was newer than anything already here, and YoutubeCurator cannot reach ' +
+    'the rest:</p>' +
     '<ul class="failures">' + missed.map(m => {
       const channel = chanOf(m.ch);
       const seen = channel ? channel.name : m.ch;

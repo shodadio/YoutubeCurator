@@ -47,6 +47,21 @@ test('an entry without a video id is skipped, not half-parsed', () => {
   assert.deepEqual(parseAtom(xml, A), []);
 });
 
+// A peek under a title is the opening of the description, one line, and never all of it.
+test('the description is kept as one brief line under the title', () => {
+  const xml = '<feed><entry><yt:videoId>eeeeeeeeeee</yt:videoId>' +
+    '<title>Widgets</title>' +
+    '<media:group><media:description><![CDATA[First line\n\nSecond line &amp; more]]></media:description></media:group>' +
+    '<published>2026-12-05T18:00:00Z</published></entry></feed>';
+  assert.equal(parseAtom(xml, A)[0].desc, 'First line Second line & more');
+
+  // A description long enough to fill a screen keeps only its opening, cut between words.
+  const cut = parseAtom('<feed><entry><yt:videoId>fffffffffff</yt:videoId>' +
+    '<media:description>' + 'word '.repeat(120) + '</media:description></entry></feed>', A)[0];
+  assert.ok(cut.desc.length <= 240, 'the peek is capped');
+  assert.equal(/word$/.test(cut.desc), true, 'and cut between words');
+});
+
 test('a feed with nothing in it is an error, not "no videos"', async () => {
   const result = await fetchFeed(A, { fetchImpl: async () => ({ ok: true, text: async () => '<feed></feed>' }) });
   assert.match(result.error, /no entries/);

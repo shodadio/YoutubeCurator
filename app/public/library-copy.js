@@ -35,7 +35,7 @@ function kept() {
 function rememberMarks(videos) {
   try {
     const saved = videos.filter(v => v.saved === true)
-      .map(v => ({ id: v.id, ch: v.ch, title: v.title, published: v.published }));
+      .map(v => ({ id: v.id, ch: v.ch, title: v.title, published: v.published, desc: v.desc || '' }));
     const watched = videos.filter(v => v.watched === true)
       .map(v => ({ id: v.id, watchedAt: v.watchedAt || '' }));
     if (saved.length || watched.length) {
