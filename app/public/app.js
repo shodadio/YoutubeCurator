@@ -10,6 +10,8 @@ const state = {
   ch: null,
   sheet: false,
   sheetQ: '',
+  // The More menu: the video whose ⋮ was pressed, and where the menu hangs from it.
+  menu: null,
   open: null,
   data: null,
   meta: {},
@@ -161,9 +163,12 @@ function failures() {
 }
 
 // ---------- rows ----------
-// One video, one line of programme: a small picture, then the channel, the title and the age.
-// Tapping a row puts the player in that row's place, so the page never jumps under a thumb.
+// One video, one panel: a picture across the width, the title under it, and one bar at the foot
+// with the channel and the age on the left and the marks on the right. Tapping a panel puts the
+// player in its place, so the page never jumps under a thumb.
 const posterURL = id => 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg';
+
+const BOOKMARK = '<path d="M7 4.5h10a1 1 0 0 1 1 1v15L12 16.5l-6 4v-15a1 1 0 0 1 1-1z"/>';
 
 function cardHTML(video) {
   const channel = chanOf(video.ch);
@@ -179,26 +184,83 @@ function cardHTML(video) {
   }
 
   const saved = video.saved === true;
+  // A save is a mark on this video, so it keeps a mark of its own on the foot of the panel.
+  // Unsubscribe is not one of the marks: it takes a whole channel off the roster for good, so
+  // it lives in the More menu, out of a thumb's reach of the bookmark beside it.
   return '<article class="row' + (video.watched ? ' is-seen' : '') + '" data-card="' + esc(video.id) + '">' +
     '<button class="row-hit" data-open="' + esc(video.id) + '">' +
       '<span class="thumb" style="' + thumbStyle(video.ch) + '">' +
-        '<span class="initial">' + esc(name.charAt(0)) + '</span>' +
-        // Off, the row keeps the channel's colour and initial, and no picture is requested.
+        '<span class="initial" aria-hidden="true">' + esc(name.charAt(0)) + '</span>' +
+        // Off, the panel keeps the channel's colour and initial, and no picture is requested.
         (state.data.settings.posters
           ? '<img src="' + posterURL(video.id) + '" alt="" loading="lazy" decoding="async" />'
           : '') +
       '</span>' +
-      '<span class="row-text">' +
-        '<span class="row-ch">' + esc(name) + '</span>' +
-        '<span class="row-title">' + esc(video.title) + '</span>' +
-        '<span class="row-meta">' + ago(video.published) +
-          (video.watched ? ' \u00b7 watched' : '') + '</span>' +
-      '</span>' +
+      '<span class="row-title">' + esc(video.title) + '</span>' +
+      // A brief peek at what the video is about, under its title: the opening of the channel's
+      // own description, and nothing when the feed carried none.
+      (video.desc ? '<span class="row-desc">' + esc(video.desc) + '</span>' : '') +
     '</button>' +
-    '<button class="row-save" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
-      'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
-      (saved ? 'Saved' : 'Save') + '</button>' +
+    '<div class="row-foot">' +
+      // The channel and the age open the video as well: the whole panel is the tap target, so a
+      // thumb that lands on the line under the title is not a dead spot.
+      '<span class="row-meta" data-open="' + esc(video.id) + '">' + esc(name) + ' \u00b7 ' +
+        ago(video.published) + (video.watched ? ' \u00b7 watched' : '') + '</span>' +
+      '<span class="row-acts">' +
+        '<button class="row-save" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
+          'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
+          '<svg viewBox="0 0 24 24" fill="' + (saved ? 'currentColor' : 'none') + '" stroke="currentColor" ' +
+            'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + BOOKMARK + '</svg>' +
+        '</button>' +
+        '<button class="row-more" data-more="' + esc(video.id) + '" aria-haspopup="menu" ' +
+          'aria-expanded="' + Boolean(state.menu && state.menu.id === video.id) + '" ' +
+          'aria-label="More for ' + esc(video.title) + '">' +
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+            '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>' +
+          '</svg>' +
+        '</button>' +
+      '</span>' +
+    '</div>' +
   '</article>';
+}
+
+// The menu hangs from its own button: two rows the panel cannot carry as marks. The top and
+// right edge are read now, because the page under it can move before the menu closes.
+function openMenu(id, button) {
+  const rect = button.getBoundingClientRect();
+  const below = Math.round(rect.bottom + 6);
+  // Two rows at most, so the menu is about this tall: it opens under its button when it fits
+  // there, and above it when the foot of the screen is in the way.
+  const height = 110;
+  const top = below + height <= window.innerHeight
+    ? below
+    : Math.max(12, Math.round(rect.top - height - 6));
+  state.menu = {
+    id,
+    top,
+    right: Math.max(12, Math.round(window.innerWidth - rect.right))
+  };
+  markBack();
+  render();
+}
+
+function menuHTML() {
+  const menu = state.menu;
+  if (!menu) return '';
+  const video = state.data.videos.find(v => v.id === menu.id);
+  if (!video) return '';
+  const channel = chanOf(video.ch);
+  // The video's own page on YouTube first. The press that cannot be taken back comes last, and
+  // it is the only row that takes a channel off the roster; a channel already off has no row.
+  return '<div class="menu-scrim" data-menu-close="1"></div>' +
+    '<div class="menu" role="menu" aria-label="More for ' + esc(video.title) + '" ' +
+      'style="top:' + menu.top + 'px;right:' + menu.right + 'px">' +
+      '<button class="menurow" role="menuitem" data-menu-open="' + esc(video.id) + '">Open on YouTube</button>' +
+      (channel
+        ? '<button class="menurow danger" role="menuitem" data-unsub="' + esc(video.ch) + '">' +
+          'Unsubscribe from ' + esc(channel.name) + '</button>'
+        : '') +
+    '</div>';
 }
 
 // Auto-roll, a fresh open and the dock all bring a card into view. Its top goes just under the
@@ -222,6 +284,7 @@ function switchTab(name) {
   if (name === 'settings') { state.prevTab = state.tab; markBack(); }
   state.tab = name;
   state.open = null;
+  state.menu = null;
   state.q = '';
   // A question asked in Settings is for that visit: leaving without answering drops it.
   state.pendingRestore = null;
@@ -233,11 +296,12 @@ function switchTab(name) {
 
 // ---------- going back ----------
 // A phone's Back gesture is navigation too, so it closes what is open rather than leaving the app:
-// the channel list, then the video, then Settings. One marker entry stands in front of the app
-// while any of those is open, and is put back after a step if another one is still open.
+// the More menu first, then the channel list, then the video, then Settings. One marker entry
+// stands in front of the app while any of those is open, and is put back after a step if another
+// one is still open.
 let dropping = false;
 
-const layerOpen = () => Boolean(state.sheet || state.open || state.tab === 'settings');
+const layerOpen = () => Boolean(state.menu || state.sheet || state.open || state.tab === 'settings');
 // A marker being taken back is no longer ours to rely on.
 const marked = () => !dropping && Boolean(history.state && history.state.back);
 
@@ -258,7 +322,8 @@ window.addEventListener('popstate', () => {
     return;
   }
   if (!layerOpen()) return;
-  if (state.sheet) setSheet(false);
+  if (state.menu) { state.menu = null; render(); }
+  else if (state.sheet) setSheet(false);
   else if (state.open) { state.open = null; render(); }
   else switchTab(state.prevTab);
   // Something is still open underneath: mark again, so the next Back closes that and not the app.
@@ -277,8 +342,11 @@ function screenNew() {
   }
 
   const unread = unreadVideos();
+  // The count names the whole roster it came from: one row for each channel with something
+  // waiting, out of every channel on the roster. What failed or is out of reach is named in
+  // Settings, beside the check that knows about it.
   const head = '<div class="lede"><h1>New</h1>' +
-    '<span class="tally">' + unread.length + ' waiting</span></div>';
+    '<span class="tally">' + unread.length + ' of ' + channels.length + ' waiting</span></div>';
 
   if (state.checking) {
     // A second try at a few failed channels asks fewer than the whole roster, so the bar follows
@@ -297,16 +365,6 @@ function screenNew() {
   }
 
   const failed = failures();
-  const missed = state.data.meta.missed || [];
-  const failureLine = (failed.length
-    ? '<p class="datanote">' + failed.length + ' channel' + (failed.length === 1 ? '' : 's') +
-      ' could not be checked just now' + (failed.length === channels.length ? '' : ' out of ' + channels.length) +
-      '. ' + (failed.length === 1 ? 'It is' : 'They are') + ' listed in settings.</p>'
-    : '') + (missed.length
-    ? '<p class="datanote">' + missed.length + ' channel' + (missed.length === 1 ? '' : 's') +
-      ' posted more than one check can see, so something older is not here. Settings names ' +
-      (missed.length === 1 ? 'it' : 'them') + '.</p>'
-    : '');
   const shelf = continueShelf();
 
   if (!unread.length) {
@@ -322,16 +380,12 @@ function screenNew() {
       : 'You are caught up. ' + channels.length + ' channel' + (channels.length === 1 ? ' was' : 's were') + ' checked ' +
         (state.data.meta.lastChecked ? ago(state.data.meta.lastChecked) : 'on this visit') +
         ' and none of them posted anything you have not seen.';
-    return head + shelf + '<div class="empty"><h3>' + headline + '</h3><p>' + body + '</p>' +
-      failureLine + '</div>';
+    return head + shelf + '<div class="empty"><h3>' + headline + '</h3><p>' + body + '</p></div>';
   }
 
   // Marking everything watched clears the screen, so the control waits at the end of the list
   // rather than beside the heading, where a stray thumb could reach it before reading anything.
-  return head +
-    '<p class="lede-sub">' + unread.length + ' of your ' + channels.length +
-    ' channels have something you have not watched. One row each \u2014 the newest thing they made.</p>' +
-    failureLine + shelf +
+  return head + shelf +
     '<div class="list">' + unread.map(cardHTML).join('') + '</div>' +
     '<div class="list-end"><button class="tlink" data-markall="1">Mark all watched</button></div>';
 }
@@ -543,10 +597,15 @@ function setSheet(open) {
 function failuresList() {
   const failed = failures();
   if (!failed.length) return '';
-  return '<ul class="failures">' + failed.map(f => {
-    const channel = chanOf(f.ch);
-    return '<li>' + esc(channel ? channel.name : f.ch) + ' <span class="why">\u2014 ' + esc(f.message) + '</span></li>';
-  }).join('') + '</ul>' +
+  const total = state.data.channels.length;
+  // The count is the summary the New screen used to carry: a failure is explained here, beside
+  // the list of channels it belongs to.
+  return '<p class="datanote">' + failed.length + ' channel' + (failed.length === 1 ? '' : 's') +
+    ' could not be checked just now' + (failed.length === total ? '' : ' out of ' + total) + '.</p>' +
+    '<ul class="failures">' + failed.map(f => {
+      const channel = chanOf(f.ch);
+      return '<li>' + esc(channel ? channel.name : f.ch) + ' <span class="why">\u2014 ' + esc(f.message) + '</span></li>';
+    }).join('') + '</ul>' +
     '<div class="actions"><button class="btn" data-retry-failed="1">Check these again</button></div>';
 }
 
@@ -555,9 +614,10 @@ function failuresList() {
 function missedList() {
   const missed = state.data.meta.missed || [];
   if (!missed.length) return '';
-  return '<p class="datanote">These channels answered with a full feed whose oldest video was newer than ' +
-    'anything already here. They posted more than fifteen since the last check, and YoutubeCurator cannot ' +
-    'reach the rest:</p>' +
+  return '<p class="datanote">' + missed.length + ' channel' + (missed.length === 1 ? '' : 's') +
+    ' posted more than one check can see, so something older is not here. Each answered with a full ' +
+    'feed whose oldest video was newer than anything already here, and YoutubeCurator cannot reach ' +
+    'the rest:</p>' +
     '<ul class="failures">' + missed.map(m => {
       const channel = chanOf(m.ch);
       const seen = channel ? channel.name : m.ch;
@@ -805,15 +865,21 @@ function renderDock() {
     '<button class="dock-x" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
       'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
       (saved ? 'Saved' : 'Save') + '</button>' +
-    '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>';
+    '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>' +
+    // Muted in the bar as on a card: it is the one press here that cannot be taken back, and a
+    // channel already off the roster offers nothing.
+    (channel
+      ? '<button class="unsub dock-unsub" data-unsub="' + esc(video.ch) + '" ' +
+        'aria-label="Unsubscribe from ' + esc(channel.name) + '">Unsubscribe</button>'
+      : '');
 }
 
 function render() {
   if (!state.data) return;
-  $('#view').innerHTML = state.tab === 'new' ? screenNew()
+  $('#view').innerHTML = (state.tab === 'new' ? screenNew()
     : state.tab === 'all' ? screenAll()
     : state.tab === 'saved' ? screenSaved()
-    : screenSettings();
+    : screenSettings()) + menuHTML();
 
   document.body.classList.toggle('is-sheet', Boolean(state.sheet));
 
@@ -860,6 +926,9 @@ function mountSlot() {
   state.player = createPlayer({
     el: slot,
     video,
+    // The player names the channel it would unsubscribe from, and offers nothing for one that
+    // has already left the roster.
+    channel: chanOf(video.ch),
     settings: state.data.settings,
     ytdlp: state.meta.ytdlp,
     beginPlay,
@@ -867,6 +936,7 @@ function mountSlot() {
     onPosition: seconds => saveResume(video.id, seconds),
     onWatched: watched => saveWatched(video.id, watched),
     onSave: saved => markSaved(video.id, saved),
+    onUnsubscribe: () => unsubscribeChannel(video.ch),
     onClose: () => { state.open = null; render(); },
     onNotice: toast,
     onSwitchSource: source => saveSettings({ player: source }),
@@ -983,6 +1053,32 @@ async function markSaved(id, saved) {
     toast(saved ? 'Saved \u00b7 it is in the Saved screen' : 'Removed from saved');
   } catch (error) { toast(error.message); }
 }
+
+// Unsubscribing is the one press here that cannot be taken back, so it says what it did and
+// where the rest of it lives: the channel leaves the roster and every later check, its videos
+// stay in All under "Removed channel", and the note offers YouTube's own page for it in a new
+// tab. Ending the subscription on YouTube is only possible there — this app never touches the
+// account, and a channel taken off the roster here is still subscribed on youtube.com.
+async function unsubscribeChannel(id) {
+  const channel = chanOf(id);
+  if (!channel || unsubscribing.has(id)) return; // a channel that already left has nothing left to leave
+  unsubscribing.add(id);
+  try {
+    const res = await api('/api/channels/remove', { method: 'POST', body: { id } });
+    state.data = res.data;
+    // The channel picker and a card under it would point at nothing.
+    if (state.ch === id) state.ch = null;
+    render();
+    toast('Unsubscribed \u00b7 ' + channel.name, {
+      label: 'Open on YouTube',
+      run: () => window.open('https://www.youtube.com/channel/' + encodeURIComponent(id), '_blank', 'noopener')
+    });
+  } catch (error) { toast(error.message); }
+  finally { unsubscribing.delete(id); }
+}
+
+// A second press while the first is still out is the same press: the channel is already leaving.
+const unsubscribing = new Set();
 
 // A bookmark, not a mark: kept here at once, so a re-render reopens where you were, and sent to
 // the library once the playhead settles — one small write, not a stream of them.
@@ -1120,6 +1216,28 @@ document.addEventListener('click', event => {
   const saveButton = event.target.closest('[data-save]');
   if (saveButton) {
     markSaved(saveButton.dataset.save, saveButton.getAttribute('aria-pressed') !== 'true');
+    return;
+  }
+
+  const unsubButton = event.target.closest('[data-unsub]');
+  if (unsubButton) {
+    state.menu = null;
+    unsubscribeChannel(unsubButton.dataset.unsub);
+    return;
+  }
+
+  const moreButton = event.target.closest('[data-more]');
+  if (moreButton) { openMenu(moreButton.dataset.more, moreButton); return; }
+
+  const menuClose = event.target.closest('[data-menu-close]');
+  if (menuClose) { state.menu = null; render(); return; }
+
+  const menuOpen = event.target.closest('[data-menu-open]');
+  if (menuOpen) {
+    const id = menuOpen.dataset.menuOpen;
+    state.menu = null;
+    render();
+    window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(id), '_blank', 'noopener');
     return;
   }
 
@@ -1375,8 +1493,10 @@ document.addEventListener('change', async event => {
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
-    // Escape steps back one layer and never further: the channel list, then the video, then a
-    // search, then Settings. Being on a phone with no Escape key costs nothing here.
+    // Escape steps back one layer and never further: the More menu, then the channel list,
+    // then the video, then a search, then Settings. Being on a phone with no Escape key costs
+    // nothing here.
+    if (state.menu) { state.menu = null; render(); return; }
     if (state.sheet) { setSheet(false); return; }
     if (state.open) { state.open = null; render(); return; }
     if (state.q) { state.q = ''; render(); return; }

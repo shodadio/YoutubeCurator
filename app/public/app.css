@@ -16,6 +16,16 @@
   font-family:'Satoshi';font-style:normal;font-weight:700;font-display:swap;
   src:url('/fonts/satoshi-700.woff2') format('woff2');
 }
+/* DM Sans, self-hosted for the video panels: its title and the line under it. No outside
+   request, so the panels still read the same with no network. */
+@font-face{
+  font-family:'DM Sans';font-style:normal;font-weight:500;font-display:swap;
+  src:url('/fonts/dm-sans-500.woff2') format('woff2');
+}
+@font-face{
+  font-family:'DM Sans';font-style:normal;font-weight:700;font-display:swap;
+  src:url('/fonts/dm-sans-700.woff2') format('woff2');
+}
 :root{
   /* ground and surfaces */
   --ground:#0b0b0d;
@@ -28,6 +38,7 @@
   --ink:#f3efe6;          /* 17:1 on the ground */
   --ink2:#c8c2b4;         /* 11:1 */
   --ink3:#a9a397;         /* 7.5:1 — the faintest text */
+  --meta:#a1a1aa;         /* the line under a panel's title */
 
   /* the one cue */
   --amber:#f5b83d;        /* 11:1 on the ground */
@@ -37,6 +48,7 @@
   --danger:#ff9b86;       /* 9:1 on the ground */
 
   --sans:'Satoshi',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --display:'DM Sans','Satoshi',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
   --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
 
   --r-sm:4px;
@@ -87,15 +99,18 @@ button{touch-action:manipulation}
   color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   text-transform:uppercase;
 }
+/* The one button in the top bar is a pill too: a small body, a thin border, and a tap area a
+   thumb can still find. */
 .set{
-  appearance:none;flex:none;display:inline-flex;align-items:center;gap:7px;
+  position:relative;appearance:none;flex:none;display:inline-flex;align-items:center;gap:7px;
   background:none;border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 14px;font-size:12.5px;font-weight:500;color:var(--ink);
-  cursor:pointer;
+  padding:7px 14px;font-family:var(--display);font-size:13px;line-height:1.2;font-weight:500;
+  color:var(--ink);cursor:pointer;
 }
+.set:before{content:'';position:absolute;inset:-6px -4px}
 .set svg{width:15px;height:15px;flex:none}
-.set:hover{border-color:var(--ink);color:var(--ink)}
-.set[aria-current="page"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.set:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.set[aria-current="page"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 
 /* ---- the page ---- */
 #view{max-width:var(--col);margin:0 auto;padding:28px var(--pad) calc(128px + env(safe-area-inset-bottom))}
@@ -111,58 +126,97 @@ button{touch-action:manipulation}
 }
 .lede-sub{margin:10px 0 0;font-size:13px;line-height:1.55;color:var(--ink3);max-width:54ch}
 
-/* ---- one video, one line of programme ---- */
-.list{margin-top:22px}
-.tools + .list,.chanbar + .list{margin-top:8px}
-.row{position:relative;border-top:1px solid var(--line)}
-.row:last-child{border-bottom:1px solid var(--line)}
+/* A rule and a gap between panels: one panel ends at the line, and the next begins below it.
+   A day heading draws its own line, so a panel under one takes no second rule. */
+.list{margin-top:16px;display:flex;flex-direction:column}
+.list > * + *{margin-top:24px}
+.list > .row + .row{padding-top:22px;border-top:1px solid var(--line)}
+.list > .day + *{margin-top:14px}
+.tools + .list,.chanbar + .list{margin-top:10px}
+
+/* ---- one video, one panel: the picture across the width, the title under it, and one bar
+   at the foot with the channel and the age on the left and the marks on the right ---- */
+.row{position:relative}
 .row-hit{
-  appearance:none;display:flex;gap:14px;align-items:flex-start;width:100%;
-  padding:16px 0;background:none;border:0;text-align:left;cursor:pointer;
+  appearance:none;display:block;width:100%;padding:0;
+  background:none;border:0;text-align:left;cursor:pointer;
 }
 .thumb{
-  position:relative;flex:0 0 clamp(112px,30vw,148px);aspect-ratio:16/9;border-radius:var(--r-md);
-  overflow:hidden;display:flex;align-items:center;justify-content:center;
+  position:relative;display:flex;align-items:center;justify-content:center;width:100%;
+  aspect-ratio:16/9;border-radius:var(--r-lg);overflow:hidden;
   background:var(--raised);
   box-shadow:inset 0 0 0 1px rgba(243,239,230,.06);
 }
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .thumb .initial{
-  font-family:var(--sans);font-size:26px;font-weight:600;color:rgba(243,239,230,.55);
+  font-family:var(--display);font-size:44px;font-weight:700;color:rgba(243,239,230,.55);
 }
-.row-text{display:block;min-width:0;flex:1;padding-right:76px}
-.row-ch{
-  display:block;font-family:var(--mono);font-size:10px;line-height:1.4;
-  letter-spacing:.06em;text-transform:uppercase;font-weight:500;color:var(--ink3);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
+/* Two lines at most, however long the title is: one enormous title must not turn a panel into
+   a screen of its own. */
 .row-title{
-  display:block;margin-top:5px;font-size:16px;line-height:1.3;
-  font-weight:500;letter-spacing:-.006em;color:var(--ink);overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  margin-top:10px;font-family:var(--display);font-size:15px;line-height:1.25;
+  font-weight:700;letter-spacing:-.006em;color:var(--ink);overflow-wrap:anywhere;
 }
 .row-hit:hover .row-title{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+/* The peek is one opening of the description under the title: two lines at most, so a wordy
+   description never pushes the panel taller than its picture and its title. */
+.row-desc{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  margin-top:6px;font-family:var(--display);font-size:12.5px;line-height:1.45;
+  font-weight:500;color:var(--meta);overflow-wrap:anywhere;
+}
+.row-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
 .row-meta{
-  display:block;margin-top:6px;font-size:11.5px;color:var(--ink3);
-  font-variant-numeric:tabular-nums;
+  display:block;min-width:0;font-family:var(--display);font-size:12.5px;line-height:1.4;
+  font-weight:500;color:var(--meta);font-variant-numeric:tabular-nums;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.row-save{
-  position:absolute;top:10px;right:0;appearance:none;background:none;
-  border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 14px;
-  font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--ink3);cursor:pointer;
+.row-acts{display:flex;align-items:center;gap:2px;flex:none}
+/* A mark and a menu: two icons of the same size, and neither carries a label of its own. A mark
+   that is on wears the amber cue; a save is a mark on this video, nothing more. */
+.row-save,.row-more{
+  appearance:none;display:flex;align-items:center;justify-content:center;flex:none;
+  width:44px;height:44px;padding:0;background:none;border:0;border-radius:999px;
+  color:var(--ink3);cursor:pointer;
 }
-.row-save:hover{border-color:var(--ink);color:var(--ink)}
-.row-save[aria-pressed="true"]{border-color:var(--ink3);background:var(--raised);color:var(--ink)}
+.row-save svg,.row-more svg{width:20px;height:20px;flex:none}
+.row-save:hover,.row-more:hover{color:var(--ink)}
+.row-save[aria-pressed="true"]{color:var(--amber)}
 .row.is-seen .row-title{color:var(--ink3)}
-.row.is-open{padding:16px 0 4px}
+.row.is-open{padding:0 0 4px}
 
-.day{display:flex;align-items:center;gap:12px;margin:30px 0 4px}
+.day{display:flex;align-items:center;gap:12px}
 .day span{
   font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
   color:var(--ink3);flex:none;
 }
 .day:after{content:'';flex:1;height:1px;background:var(--line)}
-.row:first-child{border-top:0}
+
+/* ---- the More menu: a few rows over a dimmed page, next to the button that opened it ---- */
+.menu-scrim{position:fixed;inset:0;z-index:50}
+.menu{
+  position:fixed;z-index:51;min-width:200px;max-width:min(280px,calc(100vw - 24px));
+  padding:6px;border:1px solid var(--line2);border-radius:var(--r-md);
+  background:var(--surface);box-shadow:0 18px 44px rgba(0,0,0,.55);
+}
+.menurow{
+  appearance:none;display:block;width:100%;min-height:44px;padding:10px 12px;
+  background:none;border:0;border-radius:var(--r-sm);text-align:left;cursor:pointer;
+  font-size:14px;line-height:1.4;color:var(--ink);overflow-wrap:anywhere;
+}
+.menurow:hover{background:var(--raised)}
+.menurow.danger{color:var(--danger)}
+
+/* Unsubscribe is the one press that cannot be taken back, so wherever it sits it is a muted
+   word, never a button beside the marks that can be undone. */
+.unsub{
+  appearance:none;background:none;border:0;cursor:pointer;
+  min-height:44px;padding:8px 0;
+  font-size:12px;color:var(--ink3);text-decoration:underline;
+  text-underline-offset:3px;text-decoration-color:var(--line2);
+}
+.unsub:hover{color:var(--danger);text-decoration-color:var(--danger)}
 
 /* ---- the stage ---- */
 .stage{
@@ -181,15 +235,20 @@ button{touch-action:manipulation}
 .frame .btn{border-color:var(--line2);color:var(--ink)}
 .yt-host,.video,.yt-host iframe{width:100%;height:100%;border:0;display:block}
 
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.actions{display:flex;gap:12px 8px;flex-wrap:wrap;margin-top:14px}
+/* Every button is a pill: a small body, a thin border, and a hover that only tints it. The
+   tap area is a thumb's height even where the pill is shorter than that. */
 .btn{
-  appearance:none;background:transparent;border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 16px;
-  font-size:13px;font-weight:550;color:var(--ink2);cursor:pointer;
+  position:relative;appearance:none;background:transparent;
+  border:1px solid var(--line2);border-radius:999px;
+  padding:7px 14px;
+  font-family:var(--display);font-size:13px;line-height:1.2;font-weight:500;
+  color:var(--ink2);cursor:pointer;
 }
+.btn:before{content:'';position:absolute;inset:-6px -4px}
 .btn,.chip,.chanpick,.row-save,.set{transition:border-color .18s ease,color .18s ease,background .18s ease}
-.btn:hover{background:var(--ink);border-color:var(--ink);color:var(--ground)}
-.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.btn:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 .btn.primary:hover{background:var(--ink2);border-color:var(--ink2);color:var(--ground)}
 .btn.danger{border-color:var(--danger);color:var(--danger)}
 .btn.danger:hover{background:var(--danger);border-color:var(--danger);color:#1a0a06}
@@ -234,25 +293,29 @@ button{touch-action:manipulation}
 }
 .search::placeholder{color:var(--ink3)}
 .search:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-dim)}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chips{display:flex;gap:12px 8px;flex-wrap:wrap;margin-top:12px}
 .chip{
-  appearance:none;background:transparent;border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 14px;
-  font-size:12px;font-weight:500;color:var(--ink2);cursor:pointer;white-space:nowrap;
+  position:relative;appearance:none;background:transparent;border:1px solid var(--line2);
+  border-radius:999px;padding:7px 14px;
+  font-family:var(--display);font-size:12.5px;line-height:1.2;font-weight:500;
+  color:var(--ink2);cursor:pointer;white-space:nowrap;
 }
-.chip:hover{border-color:var(--ink);color:var(--ink)}
-.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.chip:before{content:'';position:absolute;inset:-6px -3px}
+.chip:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 
 .chanbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap}
 .chanpick{
-  appearance:none;display:inline-flex;align-items:center;gap:8px;max-width:78%;cursor:pointer;
+  position:relative;appearance:none;display:inline-flex;align-items:center;gap:8px;
+  max-width:78%;cursor:pointer;
   background:var(--surface);border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 14px;font-size:13px;color:var(--ink2);
+  padding:7px 14px;font-family:var(--display);font-size:13px;line-height:1.2;color:var(--ink2);
 }
+.chanpick:before{content:'';position:absolute;inset:-6px -3px}
 .chanpick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chanpick-i{flex:none;opacity:.7}
-.chanpick:hover{border-color:var(--ink);color:var(--ink)}
-.chanpick.is-on{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.chanpick:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.chanpick.is-on{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 
 /* the channel sheet */
 body.is-sheet{overflow:hidden}
@@ -341,7 +404,7 @@ body.is-sheet{overflow:hidden}
 .rm:hover{color:var(--danger)}
 
 .file{display:none}
-.datanote{font-size:12.5px;line-height:1.6;color:var(--ink3);margin:12px 0 0;max-width:56ch}
+.datanote{font-family:var(--display);font-size:13px;line-height:1.55;color:var(--ink3);margin:12px 0 0;max-width:56ch}
 .datanote code{font-family:var(--mono);font-size:11.5px}
 .datanote.error{
   color:var(--ink2);border-left:2px solid var(--danger);padding-left:10px;
@@ -405,15 +468,20 @@ body.is-sheet{overflow:hidden}
   text-transform:uppercase;color:var(--ink3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.dock-t{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.dock-t{
+  display:block;margin-top:2px;font-family:var(--display);font-size:13px;font-weight:700;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
 .dock-main:hover .dock-t{text-decoration:underline;text-underline-offset:3px}
 .dock-x{
-  appearance:none;flex:none;background:none;border:1px solid var(--line2);
-  border-radius:999px;min-height:44px;padding:0 12px;
-  font-size:12px;color:var(--ink2);cursor:pointer;
+  position:relative;appearance:none;flex:none;background:none;border:1px solid var(--line2);
+  border-radius:999px;padding:7px 12px;
+  font-family:var(--display);font-size:12.5px;line-height:1.2;color:var(--ink2);cursor:pointer;
 }
-.dock-x:hover{border-color:var(--ink);color:var(--ink)}
-.dock-x[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.dock-x:before{content:'';position:absolute;inset:-6px -3px}
+.dock-x:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.dock-x[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
+.dock-unsub{flex:none;padding:0 2px}
 
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px 0 8px}
 .tab{
@@ -442,12 +510,19 @@ body.is-sheet{overflow:hidden}
 }
 
 /* ---- videos already started ---- */
-.shelf{margin-top:26px;border-bottom:1px solid var(--line)}
+.shelf{margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:20px}
 .shelf-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .shelf-head h2{
   margin:0;font-size:17px;font-weight:600;letter-spacing:-.008em;
 }
-.shelf-list{margin-top:2px}
+/* A panel is a screenful wide, so the shelf scrolls sideways instead of stacking four of them
+   above the list. */
+.shelf-list{
+  margin-top:14px;display:flex;gap:14px;overflow-x:auto;-webkit-overflow-scrolling:touch;
+  padding:2px 0 4px;scrollbar-width:none;
+}
+.shelf-list::-webkit-scrollbar{display:none}
+.shelf-list .row{flex:0 0 72%;max-width:280px}
 
 /* ---- the two filters over All ---- */
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
@@ -458,8 +533,6 @@ body.is-sheet{overflow:hidden}
   .mast-in{min-height:56px}
   #view{padding:22px var(--pad) calc(120px + env(safe-area-inset-bottom))}
   .status{display:none}
-  .row-hit{gap:12px;padding:14px 0}
-  .thumb{flex-basis:clamp(104px,28vw,124px)}
   .sheet{padding:14px var(--pad) 0}
 }
 

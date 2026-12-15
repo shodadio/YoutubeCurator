@@ -16,6 +16,18 @@ function cleanTitle(raw) {
   return decodeEntities(cdata ? cdata[1] : text);
 }
 
+// A peek under a title is only ever the opening of the description, so the whole of it is not
+// kept: the breaks become spaces and the rest is cut at a word. The feed carries a description
+// that runs to thousands of characters, and none of that belongs in the library file.
+export const DESC_PEEK = 240;
+function cleanDesc(raw) {
+  const flat = cleanTitle(raw).replace(/\s+/g, ' ').trim();
+  if (flat.length <= DESC_PEEK) return flat;
+  const cut = flat.slice(0, DESC_PEEK);
+  const space = cut.lastIndexOf(' ');
+  return (space > DESC_PEEK - 40 ? cut.slice(0, space) : cut).trim();
+}
+
 export function parseAtom(xml, channelId) {
   const videos = [];
   const parts = String(xml).split(/<entry>/).slice(1);
@@ -25,11 +37,13 @@ export function parseAtom(xml, channelId) {
     if (!id) continue;
     const title = /<title>([\s\S]*?)<\/title>/.exec(body);
     const published = /<published>([^<]+)<\/published>/.exec(body);
+    const desc = /<media:description>([\s\S]*?)<\/media:description>/.exec(body);
     const when = published ? new Date(published[1]) : null;
     videos.push({
       id: id[1].trim(),
       ch: channelId,
       title: cleanTitle(title ? title[1] : id[1]),
+      desc: desc ? cleanDesc(desc[1]) : '',
       published: when && !Number.isNaN(when.getTime()) ? when.toISOString() : ''
     });
   }
