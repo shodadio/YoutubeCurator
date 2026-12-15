@@ -99,15 +99,18 @@ button{touch-action:manipulation}
   color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   text-transform:uppercase;
 }
+/* The one button in the top bar is a pill too: a small body, a thin border, and a tap area a
+   thumb can still find. */
 .set{
-  appearance:none;flex:none;display:inline-flex;align-items:center;gap:7px;
+  position:relative;appearance:none;flex:none;display:inline-flex;align-items:center;gap:7px;
   background:none;border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 14px;font-size:12.5px;font-weight:500;color:var(--ink);
-  cursor:pointer;
+  padding:7px 14px;font-family:var(--display);font-size:13px;line-height:1.2;font-weight:500;
+  color:var(--ink);cursor:pointer;
 }
+.set:before{content:'';position:absolute;inset:-6px -4px}
 .set svg{width:15px;height:15px;flex:none}
-.set:hover{border-color:var(--ink);color:var(--ink)}
-.set[aria-current="page"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.set:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.set[aria-current="page"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 
 /* ---- the page ---- */
 #view{max-width:var(--col);margin:0 auto;padding:28px var(--pad) calc(128px + env(safe-area-inset-bottom))}
@@ -219,15 +222,20 @@ button{touch-action:manipulation}
 .frame .btn{border-color:var(--line2);color:var(--ink)}
 .yt-host,.video,.yt-host iframe{width:100%;height:100%;border:0;display:block}
 
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.actions{display:flex;gap:12px 8px;flex-wrap:wrap;margin-top:14px}
+/* Every button is a pill: a small body, a thin border, and a hover that only tints it. The
+   tap area is a thumb's height even where the pill is shorter than that. */
 .btn{
-  appearance:none;background:transparent;border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 16px;
-  font-size:13px;font-weight:550;color:var(--ink2);cursor:pointer;
+  position:relative;appearance:none;background:transparent;
+  border:1px solid var(--line2);border-radius:999px;
+  padding:7px 14px;
+  font-family:var(--display);font-size:13px;line-height:1.2;font-weight:500;
+  color:var(--ink2);cursor:pointer;
 }
+.btn:before{content:'';position:absolute;inset:-6px -4px}
 .btn,.chip,.chanpick,.row-save,.set{transition:border-color .18s ease,color .18s ease,background .18s ease}
-.btn:hover{background:var(--ink);border-color:var(--ink);color:var(--ground)}
-.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--ground)}
+.btn:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 .btn.primary:hover{background:var(--ink2);border-color:var(--ink2);color:var(--ground)}
 .btn.danger{border-color:var(--danger);color:var(--danger)}
 .btn.danger:hover{background:var(--danger);border-color:var(--danger);color:#1a0a06}
@@ -272,25 +280,29 @@ button{touch-action:manipulation}
 }
 .search::placeholder{color:var(--ink3)}
 .search:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-dim)}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chips{display:flex;gap:12px 8px;flex-wrap:wrap;margin-top:12px}
 .chip{
-  appearance:none;background:transparent;border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 14px;
-  font-size:12px;font-weight:500;color:var(--ink2);cursor:pointer;white-space:nowrap;
+  position:relative;appearance:none;background:transparent;border:1px solid var(--line2);
+  border-radius:999px;padding:7px 14px;
+  font-family:var(--display);font-size:12.5px;line-height:1.2;font-weight:500;
+  color:var(--ink2);cursor:pointer;white-space:nowrap;
 }
-.chip:hover{border-color:var(--ink);color:var(--ink)}
-.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.chip:before{content:'';position:absolute;inset:-6px -3px}
+.chip:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 
 .chanbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap}
 .chanpick{
-  appearance:none;display:inline-flex;align-items:center;gap:8px;max-width:78%;cursor:pointer;
+  position:relative;appearance:none;display:inline-flex;align-items:center;gap:8px;
+  max-width:78%;cursor:pointer;
   background:var(--surface);border:1px solid var(--line2);border-radius:999px;
-  min-height:44px;padding:0 14px;font-size:13px;color:var(--ink2);
+  padding:7px 14px;font-family:var(--display);font-size:13px;line-height:1.2;color:var(--ink2);
 }
+.chanpick:before{content:'';position:absolute;inset:-6px -3px}
 .chanpick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chanpick-i{flex:none;opacity:.7}
-.chanpick:hover{border-color:var(--ink);color:var(--ink)}
-.chanpick.is-on{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.chanpick:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.chanpick.is-on{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 
 /* the channel sheet */
 body.is-sheet{overflow:hidden}
@@ -379,7 +391,7 @@ body.is-sheet{overflow:hidden}
 .rm:hover{color:var(--danger)}
 
 .file{display:none}
-.datanote{font-size:12.5px;line-height:1.6;color:var(--ink3);margin:12px 0 0;max-width:56ch}
+.datanote{font-family:var(--display);font-size:13px;line-height:1.55;color:var(--ink3);margin:12px 0 0;max-width:56ch}
 .datanote code{font-family:var(--mono);font-size:11.5px}
 .datanote.error{
   color:var(--ink2);border-left:2px solid var(--danger);padding-left:10px;
@@ -443,15 +455,19 @@ body.is-sheet{overflow:hidden}
   text-transform:uppercase;color:var(--ink3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.dock-t{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.dock-t{
+  display:block;margin-top:2px;font-family:var(--display);font-size:13px;font-weight:700;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
 .dock-main:hover .dock-t{text-decoration:underline;text-underline-offset:3px}
 .dock-x{
-  appearance:none;flex:none;background:none;border:1px solid var(--line2);
-  border-radius:999px;min-height:44px;padding:0 12px;
-  font-size:12px;color:var(--ink2);cursor:pointer;
+  position:relative;appearance:none;flex:none;background:none;border:1px solid var(--line2);
+  border-radius:999px;padding:7px 12px;
+  font-family:var(--display);font-size:12.5px;line-height:1.2;color:var(--ink2);cursor:pointer;
 }
-.dock-x:hover{border-color:var(--ink);color:var(--ink)}
-.dock-x[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:650}
+.dock-x:before{content:'';position:absolute;inset:-6px -3px}
+.dock-x:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.dock-x[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 .dock-unsub{flex:none;padding:0 2px}
 
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px 0 8px}
