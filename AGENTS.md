@@ -138,3 +138,16 @@ question needs no routing.
 
 - No `.claude/skills/` router is checked in.
 - No `.scratch/` issue tracker and no `docs/adr/`; do not cite them as if they exist.
+
+
+## Keep implementations lean
+
+For implementation work, take the first option that fully solves the request:
+
+1. Skip features, options, and flexibility that nobody asked for; first check whether the work needs to exist.
+2. Reuse a helper, component, service, or pattern already in this codebase.
+3. Prefer a standard-library or platform feature, unless this project already has its own solution.
+4. Use an installed dependency before adding one; never add a dependency for a few lines.
+5. If it can be one clear line, use that; otherwise write the minimum code that works.
+
+Keep the change complete: update affected callers, tests, and fixtures. Never cut validation at trust boundaries, error handling that prevents data loss, security, accessibility, or anything the user asked for.
