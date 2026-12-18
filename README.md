@@ -24,7 +24,9 @@ for when it sits behind a proxy whose name the build cannot know — the Dockerf
 that.
 
 On a phone the page carries an install manifest, so it can be added to the home screen and opens
-without browser chrome. It still needs the server on this machine.
+without browser chrome. An installed icon opens without the server too: the page and its files are
+kept in the browser's cache, and the page says plainly when the server is not answering. The
+library itself still comes from the server, so it is never a copy from another day.
 
 The library is written to `app/data/youtubecurator.json`, beside the app rather than beside the
 folder you started it from: change folder, and you still open the same library. `YOUTUBECURATOR_DATA`

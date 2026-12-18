@@ -35,13 +35,21 @@ const state = {
 };
 
 // ---------- talking to the server ----------
+// A page kept offline opens without the server: "Failed to fetch" is a browser's word, not one a
+// person can act on, so it says what happened and what to start.
+const NOT_ANSWERING = 'YoutubeCurator\u2019s server is not answering. Start it on the computer that ' +
+  'holds the library, then reload.';
+
 async function api(path, { method = 'GET', body } = {}) {
   // The server only takes JSON, which is also what keeps another site from posting to it.
-  const res = await fetch(path, {
-    method,
-    headers: method === 'GET' ? undefined : { 'content-type': 'application/json' },
-    body: method === 'GET' ? undefined : JSON.stringify(body || {})
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: method === 'GET' ? undefined : { 'content-type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify(body || {})
+    });
+  } catch { throw new Error(NOT_ANSWERING); }
   let payload = {};
   try { payload = await res.json(); } catch { /* an empty body is fine */ }
   if (!res.ok) throw new Error(payload.error || 'The server answered ' + res.status + '.');
@@ -52,11 +60,14 @@ async function api(path, { method = 'GET', body } = {}) {
 // comes back, then the finished library. No polling — the page only reads what the server is
 // already sending, and the same request still works in one piece for anything that asks plainly.
 async function apiStream(path, onProgress, body) {
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-    body: JSON.stringify(body || {})
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+      body: JSON.stringify(body || {})
+    });
+  } catch { throw new Error(NOT_ANSWERING); }
   if (!res.ok) throw new Error('The server answered ' + res.status + '.');
   if (!res.body) throw new Error('This browser cannot read the answer while it arrives.');
   const reader = res.body.getReader();
@@ -1585,6 +1596,10 @@ document.addEventListener('keydown', event => {
 
 // ---------- boot ----------
 (async function boot() {
+  // An installed icon opens without the server: a service worker keeps the page and its files in
+  // the browser's cache. The library still comes from the server, and the page says so plainly
+  // when it cannot be reached. A browser that will not register one still runs the app as before.
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   // A reload leaves the marker of whatever was open, with nothing open behind it. Drop the flag
   // without taking the entry back: only a close the reader can see should move them.
   if (history.state && history.state.back) history.replaceState(null, '');

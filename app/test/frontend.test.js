@@ -66,3 +66,14 @@ test('a daily copy names the day its file carries, under either name', async () 
   assert.notEqual(snapshotDay('youtubecurator-2026-12-09.json'), 'that day');
   assert.equal(snapshotDay('notes.txt'), 'that day');
 });
+
+// An installed icon opens without the server: the page and its files are kept in the browser's
+// cache by a service worker. The library is the server's to answer, so a kept copy of it would be
+// a library from another day.
+test('the install keeps the shell offline and leaves the library to the server', () => {
+  const worker = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8');
+  assert.match(worker, /\/api\//, 'the library is left to the server');
+  assert.match(worker, /caches\.open/, 'the shell is kept in the cache');
+  const app = fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8');
+  assert.match(app, /serviceWorker\.register\('\/sw\.js'\)/, 'the page registers the worker');
+});
