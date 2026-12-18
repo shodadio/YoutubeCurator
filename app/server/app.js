@@ -424,7 +424,7 @@ export function createApp({
         }
         if (!parsed.channels.length) {
           json(res, 400, {
-            error: 'That file carried no channel ids. YoutubeCurator reads subscriptions.csv from Google Takeout, or an OPML export.',
+            error: 'That file carried no channel ids. YoutubeCurator reads subscriptions.csv from Google Takeout, or an OPML file from another reader.',
             skipped: parsed.skipped
           });
           return;
@@ -725,7 +725,7 @@ export function createApp({
         if (!isVideoId(id)) { json(res, 400, { error: 'That is not a video id.', code: 'bad-id' }); return; }
         if (!(await ytdlpOnce())) {
           json(res, 501, {
-            error: 'yt-dlp is not installed on this machine, so the local source cannot resolve a stream.',
+            error: 'The helper program yt-dlp is not installed on this machine, so the local stream cannot be played.',
             code: 'missing'
           });
           return;
@@ -744,7 +744,7 @@ export function createApp({
         }
         const result = await pending;
         if (result.url) { json(res, 200, { url: result.url }); return; }
-        json(res, 502, { error: result.error || 'yt-dlp returned nothing.', code: result.code || 'failed' });
+        json(res, 502, { error: result.error || 'The helper program returned nothing.', code: result.code || 'failed' });
         return;
       }
 

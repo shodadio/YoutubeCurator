@@ -110,7 +110,6 @@ button{touch-action:manipulation}
 .set:before{content:'';position:absolute;inset:-6px -4px}
 .set svg{width:15px;height:15px;flex:none}
 .set:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
-.set[aria-current="page"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
 
 /* ---- the page ---- */
 #view{max-width:var(--col);margin:0 auto;padding:28px var(--pad) calc(128px + env(safe-area-inset-bottom))}

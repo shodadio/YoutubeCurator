@@ -38,21 +38,21 @@ export function resolveStream(id, { bin = 'yt-dlp', timeout = 20000, quality = 1
         'https://youtu.be/' + id
       ]);
     } catch {
-      finish({ error: 'yt-dlp is not installed (or not on PATH)', code: 'missing' });
+      finish({ error: 'The helper program yt-dlp is not installed, or this computer cannot find it.', code: 'missing' });
       return;
     }
     let out = '';
     let err = '';
     const timer = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch { /* already gone */ }
-      finish({ error: 'yt-dlp took longer than ' + Math.round(timeout / 1000) + 's', code: 'timeout' });
+      finish({ error: 'The helper program took longer than ' + Math.round(timeout / 1000) + 's', code: 'timeout' });
     }, timeout);
     child.on('error', error => {
       clearTimeout(timer);
       finish({
         error: error.code === 'ENOENT'
-          ? 'yt-dlp is not installed (or not on PATH)'
-          : 'yt-dlp could not be started',
+          ? 'The helper program yt-dlp is not installed, or this computer cannot find it.'
+          : 'The helper program could not be started',
         code: 'missing'
       });
     });
@@ -62,7 +62,7 @@ export function resolveStream(id, { bin = 'yt-dlp', timeout = 20000, quality = 1
       clearTimeout(timer);
       const url = out.split('\n').map(line => line.trim()).find(line => /^https?:\/\//.test(line));
       if (code === 0 && url) { finish({ url }); return; }
-      const last = err.trim().split('\n').filter(Boolean).pop() || 'yt-dlp returned nothing';
+      const last = err.trim().split('\n').filter(Boolean).pop() || 'The helper program returned nothing';
       finish({ error: last.slice(0, 300), code: 'failed' });
     });
   });
