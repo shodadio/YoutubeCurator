@@ -29,7 +29,9 @@ const state = {
   // How much of All is on screen. The two filters above it are the watched setting the
   // Settings switch shares, and the sort order that lives only here.
   showCount: 120,
-  oldestFirst: false
+  oldestFirst: false,
+  // The filter over the roster in Settings: one visit only, like a search box on the other screens.
+  rosterQ: ''
 };
 
 // ---------- talking to the server ----------
@@ -317,6 +319,7 @@ function switchTab(name) {
   state.open = null;
   state.menu = null;
   state.q = '';
+  state.rosterQ = '';
   // A question asked in Settings is for that visit: leaving without answering drops it.
   state.pendingRestore = null;
   state.pendingReset = false;
@@ -669,9 +672,9 @@ function missedList() {
 
 // One row per channel, with the two things worth doing to one: put it to sleep for a week, or take
 // it off the roster (its videos stay in All, labelled as coming from a removed channel).
-function channelRows() {
+function channelRows(list = state.data.channels) {
   const now = Date.now();
-  return state.data.channels.map(channel => {
+  return list.map(channel => {
     const asleep = Boolean(channel.snoozedUntil && Date.parse(channel.snoozedUntil) > now);
     const when = asleep
       ? new Date(channel.snoozedUntil).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
@@ -691,19 +694,34 @@ function channelRows() {
 function screenSettings() {
   const s = state.data.settings;
   const channels = state.data.channels;
-  const rows = channelRows();
+  // The filter over the roster: one visit only, like the search boxes on the other screens, and it
+  // reads the name, the handle and the channel id, so any of the three finds the channel.
+  const rosterNeedle = state.rosterQ.trim().toLowerCase();
+  const listed = rosterNeedle
+    ? channels.filter(c => (c.name + ' ' + (c.handle || '') + ' ' + c.id).toLowerCase().includes(rosterNeedle))
+    : channels;
+  const rows = channelRows(listed);
+
+  // Settings is long: the jump row puts every section one press away, so a roster of a hundred
+  // channels or a long list of failed feeds never has to be scrolled past.
+  const jumps = [['set-watching', 'Watching'], ['set-checking', 'Checking'],
+    ['set-player', 'Playback'], ['set-data', 'Your data'], ['set-roster', 'Roster'],
+    ['set-danger', 'Danger']];
 
   return '<div class="lede"><h1>Settings</h1></div>' +
     '<p class="lede-sub">The choices behind the app. Everything here is one switch or one file.</p>' +
+    '<nav class="filters" aria-label="Settings sections">' +
+      jumps.map(([id, label]) => '<button class="chip" data-jump="' + id + '">' + label + '</button>').join('') +
+    '</nav>' +
 
-    '<section class="section"><h2>Watching</h2>' +
+    '<section class="section" id="set-watching"><h2>Watching</h2>' +
       '<div class="setrow"><div><div class="label">Hide watched</div>' +
         '<div class="sub">A video you mark watched leaves the list and does not come back. ' +
         'This is the same switch as Unwatched only on All.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.hideWatched + '" data-set="hideWatched" aria-label="Hide watched"></button></div>' +
     '</section>' +
 
-    '<section class="section"><h2>Checking for new videos</h2>' +
+    '<section class="section" id="set-checking"><h2>Checking for new videos</h2>' +
       '<div class="setrow"><div><div class="label">Refresh when I open the app</div>' +
         '<div class="sub">One request per channel, only when you open it. Nothing runs in the background, ever.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.refreshOnOpen + '" data-set="refreshOnOpen" aria-label="Refresh when I open the app"></button></div>' +
@@ -716,7 +734,7 @@ function screenSettings() {
       missedList() +
     '</section>' +
 
-    '<section class="section"><h2>Playback</h2>' +
+    '<section class="section" id="set-player"><h2>Playback</h2>' +
       '<p class="hint">Where the picture comes from. The ad-free sources never ask YouTube for an ad-bearing player, so there is nothing to block.</p>' +
       '<div class="chips">' +
         [['youtube', 'YouTube'], ['piped', 'Piped instance'], ['local', 'Local stream']]
@@ -757,7 +775,7 @@ function screenSettings() {
         'Switch them off above and no picture is fetched.</p>' +
     '</section>' +
 
-    '<section class="section"><h2>Your data</h2>' +
+    '<section class="section" id="set-data"><h2>Your data</h2>' +
       '<p class="hint">The roster, the videos and these settings are one JSON file on this machine, in ' +
         '<code>data/youtubecurator.json</code>. Keep a copy and you can bring it back, or move it to another computer.</p>' +
       '<p class="datanote">Before the first change of each day, YoutubeCurator also keeps a copy of the library ' +
@@ -774,7 +792,7 @@ function screenSettings() {
       snapshotPrompt() +
     '</section>' +
 
-    '<section class="section"><h2>Roster</h2>' +
+    '<section class="section" id="set-roster"><h2>Roster</h2>' +
       '<p class="hint">Order is alphabetical. Import replaces the roster; videos already stored are kept. ' +
         'Removing a channel keeps its videos in All, labelled as coming from a removed channel, and ' +
         'it stays subscribed on YouTube. Snoozing keeps it out of checks for a week.</p>' +
@@ -783,10 +801,14 @@ function screenSettings() {
       '<div class="tools"><input class="search" id="channel-add" type="text" ' +
         'placeholder="Paste a channel link or @handle" aria-label="Add a channel by its address" /></div>' +
       '<div class="actions"><button class="btn" data-add-channel="1">Add the channel</button></div>' +
-      (channels.length ? rows : '<p class="hint">No channels yet. Import subscriptions.csv, or add one above.</p>') +
+      (channels.length
+        ? '<div class="tools"><input class="search" id="roster-search" type="search" ' +
+          'placeholder="Filter channels" value="' + esc(state.rosterQ) + '" aria-label="Filter channels" /></div>' +
+          (listed.length ? rows : '<p class="hint">No channel matches that filter.</p>')
+        : '<p class="hint">No channels yet. Import subscriptions.csv, or add one above.</p>') +
     '</section>' +
 
-    '<section class="section danger"><h2>Danger</h2>' +
+    '<section class="section danger" id="set-danger"><h2>Danger</h2>' +
       '<p class="hint">Erasing is immediate. Settings \u2192 Your data can bring back the copy from the ' +
         'start of the day \u2014 anything marked since this morning is lost.</p>' +
       '<div class="actions"><button class="btn danger" data-reset="1">Reset to factory settings</button></div>' +
@@ -1381,6 +1403,22 @@ document.addEventListener('click', event => {
   const goto = event.target.closest('[data-goto]');
   if (goto) { switchTab(goto.dataset.goto); return; }
 
+  // A jump in Settings is its own press, not a link: it moves the view and leaves the screen, the
+  // search and the history marker as they are. The section's top goes under the header, and focus
+  // goes with it so the keyboard carries on from there.
+  const jump = event.target.closest('[data-jump]');
+  if (jump) {
+    const target = document.getElementById(jump.dataset.jump);
+    if (!target) return;
+    const head = $('.masthead').getBoundingClientRect().height;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const top = window.scrollY + target.getBoundingClientRect().top - head - 12;
+    window.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
+    target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+    return;
+  }
+
   const toggle = event.target.closest('[data-set]');
   if (toggle) {
     const key = toggle.dataset.set;
@@ -1454,8 +1492,9 @@ document.addEventListener('click', event => {
 
 document.addEventListener('input', event => {
   const id = event.target.id;
-  if (id !== 'search' && id !== 'sheet-search') return;
+  if (id !== 'search' && id !== 'sheet-search' && id !== 'roster-search') return;
   if (id === 'search') { state.q = event.target.value; state.showCount = 120; }
+  else if (id === 'roster-search') state.rosterQ = event.target.value;
   else state.sheetQ = event.target.value;
   // The view is rebuilt on every keystroke, so the caret is put back by hand.
   const position = event.target.selectionStart;
