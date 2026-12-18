@@ -59,8 +59,8 @@ copy is the only thing that comes back, and Settings → Your data → Export is
   roster. The list arrives a screenful at a time, so a library of a few thousand videos is not
   drawn in one go.
 - **Saved** — the videos you kept, newest first, with the same search box as All. Every panel and
-  the player carry a bookmark; saving does not move a video, and marking one watched does not
-  remove it from here.
+  the bar above the tabs carry a bookmark; saving does not move a video, and marking one watched
+  does not remove it from here.
 - **Settings** — reached from the top bar rather than the tabs, because it is a place you
   configure, not a list you watch. Roster import, which player to use, SponsorBlock, auto-roll
   (play the next video when one ends, and keeps going through All when the current screen runs
@@ -100,11 +100,14 @@ Snoozing a channel keeps it out of every check for a week without unsubscribing,
 the roster. Removing one takes it off the roster and leaves its videos in All, labelled as coming
 from a removed channel.
 
-A panel's *More* menu, the player and the bar above the tabs carry Unsubscribe: one press takes
-that channel off the roster for good, and the note that follows opens the channel's own page on
-youtube.com in a new window. That page is where the subscription itself is ended. YoutubeCurator
-never touches your YouTube account, so a channel unsubscribed here is still subscribed there, and
-YouTube will not say it was changed.
+A panel's *More* menu carries Unsubscribe: one press takes that channel off the roster for good,
+and the note that follows opens the channel's own page on youtube.com in a new window. That page
+is where the subscription itself is ended. YoutubeCurator never touches your YouTube account, so
+a channel unsubscribed here is still subscribed there, and YouTube will not say it was changed.
+
+Under a playing video are Mark watched and YouTube, and the bar above the tabs carries Save and
+Close. Nothing is offered twice: the video keeps the two about this video, and the bar keeps the
+two about the player.
 
 ## The three players
 

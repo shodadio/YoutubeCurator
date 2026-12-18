@@ -878,13 +878,7 @@ function renderDock() {
     '<button class="dock-x" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
       'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
       (saved ? 'Saved' : 'Save') + '</button>' +
-    '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>' +
-    // Muted in the bar as on a card: it is the one press here that cannot be taken back, and a
-    // channel already off the roster offers nothing.
-    (channel
-      ? '<button class="unsub dock-unsub" data-unsub="' + esc(video.ch) + '" ' +
-        'aria-label="Unsubscribe from ' + esc(channel.name) + '">Unsubscribe</button>'
-      : '');
+    '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>';
 }
 
 function render() {
@@ -939,18 +933,12 @@ function mountSlot() {
   state.player = createPlayer({
     el: slot,
     video,
-    // The player names the channel it would unsubscribe from, and offers nothing for one that
-    // has already left the roster.
-    channel: chanOf(video.ch),
     settings: state.data.settings,
     ytdlp: state.meta.ytdlp,
     beginPlay,
     startAt: video.resume || 0,
     onPosition: seconds => saveResume(video.id, seconds),
     onWatched: watched => saveWatched(video.id, watched),
-    onSave: saved => markSaved(video.id, saved),
-    onUnsubscribe: () => unsubscribeChannel(video.ch),
-    onClose: () => { state.open = null; render(); },
     onNotice: toast,
     onSwitchSource: source => saveSettings({ player: source }),
     onFinished: async () => {
@@ -1060,8 +1048,8 @@ async function markSaved(id, saved) {
   try {
     const res = await api('/api/saved', { method: 'POST', body: { id, saved } });
     state.data = res.data;
-    // Like a watched mark: an open player keeps playing and only its own buttons flip.
-    if (state.open === id && state.player) { state.player.setSaved(saved); renderDock(); }
+    // Like a watched mark: an open player keeps playing, and the bar's Save flips in place.
+    if (state.open === id && state.player) renderDock();
     else render();
     toast(saved ? 'Saved \u00b7 it is in the Saved screen' : 'Removed from saved');
   } catch (error) { toast(error.message); }

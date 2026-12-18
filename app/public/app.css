@@ -208,16 +208,6 @@ button{touch-action:manipulation}
 .menurow:hover{background:var(--raised)}
 .menurow.danger{color:var(--danger)}
 
-/* Unsubscribe is the one press that cannot be taken back, so wherever it sits it is a muted
-   word, never a button beside the marks that can be undone. */
-.unsub{
-  appearance:none;background:none;border:0;cursor:pointer;
-  min-height:44px;padding:8px 0;
-  font-size:12px;color:var(--ink3);text-decoration:underline;
-  text-underline-offset:3px;text-decoration-color:var(--line2);
-}
-.unsub:hover{color:var(--danger);text-decoration-color:var(--danger)}
-
 /* ---- the stage ---- */
 .stage{
   position:relative;aspect-ratio:16/9;border-radius:var(--r-md);overflow:hidden;
@@ -481,7 +471,6 @@ body.is-sheet{overflow:hidden}
 .dock-x:before{content:'';position:absolute;inset:-6px -3px}
 .dock-x:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
 .dock-x[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--ground);font-weight:700}
-.dock-unsub{flex:none;padding:0 2px}
 
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px 0 8px}
 .tab{

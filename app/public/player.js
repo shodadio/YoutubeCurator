@@ -88,8 +88,8 @@ function askInstance(host, id) {
   });
 }
 
-export function createPlayer({ el, video, channel, settings, ytdlp, beginPlay = false, startAt = 0,
-  onWatched, onClose, onNotice, onSwitchSource, onFinished, onSave, onPosition, onUnsubscribe }) {
+export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, startAt = 0,
+  onWatched, onNotice, onSwitchSource, onFinished, onPosition }) {
   const state = {
     segments: [],
     segState: 'loading',
@@ -118,17 +118,10 @@ export function createPlayer({ el, video, channel, settings, ytdlp, beginPlay = 
     '<div class="chain"></div>' +
     '<div class="actions">' +
       '<button class="btn primary" data-act="watch">' + (video.watched ? 'Mark unwatched' : 'Mark watched') + '</button>' +
-      '<button class="btn" data-act="save">' + (video.saved ? 'Saved' : 'Save') + '</button>' +
-      // Four controls fit one line on a phone only if the longest is a word.
       '<button class="btn" data-act="open" aria-label="Open on YouTube">YouTube</button>' +
-      '<button class="btn" data-act="close">Close</button>' +
     '</div>' +
     (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
-      ' <button class="tlink" data-act="restart">Start over</button></p>' : '') +
-    // The press that cannot be taken back sits apart from the four controls, and only for a
-    // channel still on the roster: a channel that left has nothing left to unsubscribe from.
-    (onUnsubscribe ? '<p class="datanote unsub-note"><button class="unsub" data-act="unsub">' +
-      'Unsubscribe from ' + esc(channel ? channel.name : 'this channel') + '</button></p>' : '');
+      ' <button class="tlink" data-act="restart">Start over</button></p>' : '');
 
   const stage = el.querySelector('.stage');
   const strip = el.querySelector('.strip');
@@ -552,15 +545,12 @@ export function createPlayer({ el, video, channel, settings, ytdlp, beginPlay = 
     if (!button) return;
     const act = button.dataset.act;
     if (act === 'watch') onWatched(!video.watched);
-    else if (act === 'save') onSave(!video.saved);
     else if (act === 'open') window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(video.id), '_blank', 'noopener');
     // The note goes away when the playhead really is back at the start, not when the button is
     // pressed: a player that ignores the seek would otherwise say "started over" and not be.
     else if (act === 'restart') {
       if (!seekTo(0)) onNotice('This player cannot jump back to the start \u2014 reload the page, or pick another source.');
     }
-    else if (act === 'close') onClose();
-    else if (act === 'unsub') onUnsubscribe();
     else if (act === 'retry') mountPiped();
     else if (act === 'use-youtube') onSwitchSource('youtube');
   });
@@ -575,12 +565,6 @@ export function createPlayer({ el, video, channel, settings, ytdlp, beginPlay = 
       video.watched = watched;
       const button = el.querySelector('[data-act="watch"]');
       if (button) button.textContent = watched ? 'Mark unwatched' : 'Mark watched';
-    },
-    // The same in-place label flip for a save, so the video does not restart under you.
-    setSaved(saved) {
-      video.saved = saved;
-      const button = el.querySelector('[data-act="save"]');
-      if (button) button.textContent = saved ? 'Saved' : 'Save';
     },
     destroy() {
       destroyed = true;
