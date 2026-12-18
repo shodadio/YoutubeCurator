@@ -173,7 +173,10 @@ function failures() {
 // One video, one panel: a picture across the width, the title under it, and one bar at the foot
 // with the channel and the age on the left and the marks on the right. Tapping a panel puts the
 // player in its place, so the page never jumps under a thumb.
-const posterURL = id => 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg';
+// The panel is 16:9, so the picture asked for is 16:9 too: the 4:3 still YouTube offers first
+// has the sides of a wider picture cut off, and titles baked into the artwork lose their edges.
+// The 320×180 still is the one every video has; the larger 16:9 stills are missing on older ones.
+const posterURL = id => 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/mqdefault.jpg';
 
 const BOOKMARK = '<path d="M7 4.5h10a1 1 0 0 1 1 1v15L12 16.5l-6 4v-15a1 1 0 0 1 1-1z"/>';
 
