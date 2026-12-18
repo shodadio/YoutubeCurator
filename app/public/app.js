@@ -281,6 +281,27 @@ function scrollToCard(id) {
   window.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
 }
 
+// A prompt opens at the end of Settings, where the bottom bar covers it and its buttons sit out
+// of reach with nothing moving the view. Once it is drawn, bring it above the bar and put focus
+// on it, so the keyboard and a screen reader land there too. The bar is measured now, as it is
+// taller while a video is playing.
+function bringPrompt() {
+  const prompt = $('.confirm');
+  if (!prompt) return;
+  const head = $('.masthead').getBoundingClientRect().height;
+  const foot = $('.foot').getBoundingClientRect().height;
+  const box = prompt.getBoundingClientRect();
+  if (box.top < head || box.bottom > window.innerHeight - foot) {
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // The top goes under the header, so a prompt taller than the room still shows its question
+    // first and its buttons a short scroll below.
+    const top = window.scrollY + box.top - head - 16;
+    window.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
+  }
+  prompt.setAttribute('tabindex', '-1');
+  prompt.focus({ preventScroll: true });
+}
+
 // One way to change screens, whether it is a tab, an arrow key, or a link in an empty state: the
 // player closes, the search from the screen you left is dropped, and the new screen starts at the
 // top. A second tap on the screen you are on keeps it, and the video, as it is.
@@ -1394,6 +1415,7 @@ document.addEventListener('click', event => {
     state.pendingRestore = null;
     state.pendingReset = false;
     render();
+    bringPrompt();
     return;
   }
 
@@ -1418,6 +1440,7 @@ document.addEventListener('click', event => {
     state.pendingRestore = null;
     state.pendingSnapshot = false;
     render();
+    bringPrompt();
     return;
   }
 
@@ -1491,6 +1514,7 @@ document.addEventListener('change', async event => {
       state.error = '';
       state.notice = '';
       render();
+      bringPrompt();
     } catch (error) {
       state.pendingRestore = null;
       state.error = error.message;
