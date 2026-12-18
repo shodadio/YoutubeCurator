@@ -138,9 +138,15 @@ function thumbStyle(channelId) {
   return 'background:linear-gradient(150deg,hsl(' + hue + ' 30% 34%),hsl(' + hue + ' 34% 19%))';
 }
 
+// One row per channel on the roster: the newest video it posted, or nothing when the store has
+// none for it. A channel taken off the roster keeps its videos in All, labelled as coming from a
+// removed channel; New counts only channels it can still check, so a removed channel's newest
+// video cannot add a row and push the count past the channels it is counted out of.
 function newestPerChannel() {
+  const onRoster = new Set(state.data.channels.map(c => c.id));
   const newest = new Map();
   for (const video of state.data.videos) {
+    if (!onRoster.has(video.ch)) continue;
     const current = newest.get(video.ch);
     if (!current || Date.parse(video.published) > Date.parse(current.published)) newest.set(video.ch, video);
   }
@@ -342,11 +348,11 @@ function screenNew() {
   }
 
   const unread = unreadVideos();
-  // The count names the whole roster it came from: one row for each channel with something
-  // waiting, out of every channel on the roster. What failed or is out of reach is named in
-  // Settings, beside the check that knows about it.
+  // One row per channel with something waiting, so the count is in channels on both sides: how
+  // many channels have posted something you have not seen, of the whole roster. The bar above
+  // counts the same rows, so the two never disagree and never say more than the roster holds.
   const head = '<div class="lede"><h1>New</h1>' +
-    '<span class="tally">' + unread.length + ' of ' + channels.length + ' waiting</span></div>';
+    '<span class="tally">' + unread.length + ' of ' + channels.length + ' channels waiting</span></div>';
 
   if (state.checking) {
     // A second try at a few failed channels asks fewer than the whole roster, so the bar follows
