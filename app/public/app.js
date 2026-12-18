@@ -192,8 +192,8 @@ function cardHTML(video) {
 
   const saved = video.saved === true;
   // A save is a mark on this video, so it keeps a mark of its own on the foot of the panel.
-  // Unsubscribe is not one of the marks: it takes a whole channel off the roster for good, so
-  // it lives in the More menu, out of a thumb's reach of the bookmark beside it.
+  // Removing from the roster is not one of the marks: it takes a whole channel off the roster
+  // for good, so it lives in the More menu, out of a thumb's reach of the bookmark beside it.
   return '<article class="row' + (video.watched ? ' is-seen' : '') + '" data-card="' + esc(video.id) + '">' +
     '<button class="row-hit" data-open="' + esc(video.id) + '">' +
       '<span class="thumb" style="' + thumbStyle(video.ch) + '">' +
@@ -265,7 +265,7 @@ function menuHTML() {
       '<button class="menurow" role="menuitem" data-menu-open="' + esc(video.id) + '">Open on YouTube</button>' +
       (channel
         ? '<button class="menurow danger" role="menuitem" data-unsub="' + esc(video.ch) + '">' +
-          'Unsubscribe from ' + esc(channel.name) + '</button>'
+          'Remove ' + esc(channel.name) + ' from your roster</button>'
         : '') +
     '</div>';
 }
@@ -671,7 +671,8 @@ function channelRows() {
       '<span class="chanacts">' +
         '<button class="rm" data-snooze="' + esc(channel.id) + '" data-days="' + (asleep ? 0 : 7) + '">' +
           (asleep ? 'Wake' : 'Snooze') + '</button>' +
-        '<button class="rm" data-remove="' + esc(channel.id) + '">Remove</button>' +
+        '<button class="rm" data-remove="' + esc(channel.id) + '" ' +
+          'aria-label="Remove ' + esc(channel.name) + ' from your roster">Remove</button>' +
       '</span></div>';
   }).join('');
 }
@@ -764,8 +765,8 @@ function screenSettings() {
 
     '<section class="section"><h2>Roster</h2>' +
       '<p class="hint">Order is alphabetical. Import replaces the roster; videos already stored are kept. ' +
-        'Removing a channel keeps its videos in All, labelled as coming from a removed channel. ' +
-        'Snoozing keeps it out of checks for a week.</p>' +
+        'Removing a channel keeps its videos in All, labelled as coming from a removed channel, and ' +
+        'it stays subscribed on YouTube. Snoozing keeps it out of checks for a week.</p>' +
       '<div class="actions"><button class="btn" data-import="1">Import</button>' +
         '<input class="file" id="roster-file" type="file" accept=".csv,.opml,text/csv,text/plain,text/xml" /></div>' +
       '<div class="tools"><input class="search" id="channel-add" type="text" ' +
@@ -883,7 +884,7 @@ function renderDock() {
     // channel already off the roster offers nothing.
     (channel
       ? '<button class="unsub dock-unsub" data-unsub="' + esc(video.ch) + '" ' +
-        'aria-label="Unsubscribe from ' + esc(channel.name) + '">Unsubscribe</button>'
+        'aria-label="Remove ' + esc(channel.name) + ' from your roster">Remove</button>'
       : '');
 }
 
@@ -939,8 +940,8 @@ function mountSlot() {
   state.player = createPlayer({
     el: slot,
     video,
-    // The player names the channel it would unsubscribe from, and offers nothing for one that
-    // has already left the roster.
+    // The player names the channel it would remove from the roster, and offers nothing for one
+    // that has already left.
     channel: chanOf(video.ch),
     settings: state.data.settings,
     ytdlp: state.meta.ytdlp,
@@ -1067,11 +1068,11 @@ async function markSaved(id, saved) {
   } catch (error) { toast(error.message); }
 }
 
-// Unsubscribing is the one press here that cannot be taken back, so it says what it did and
-// where the rest of it lives: the channel leaves the roster and every later check, its videos
-// stay in All under "Removed channel", and the note offers YouTube's own page for it in a new
-// tab. Ending the subscription on YouTube is only possible there — this app never touches the
-// account, and a channel taken off the roster here is still subscribed on youtube.com.
+// Removing from the roster is the one press here that cannot be taken back, so it says what it
+// did and where the rest of it lives: the channel leaves the roster and every later check, its
+// videos stay in All under "Removed channel", and the note offers YouTube's own page for it in a
+// new tab. The note never says the subscription itself ended: this app never touches the
+// account, so a channel removed here is still subscribed on youtube.com.
 async function unsubscribeChannel(id) {
   const channel = chanOf(id);
   if (!channel || unsubscribing.has(id)) return; // a channel that already left has nothing left to leave
@@ -1082,7 +1083,7 @@ async function unsubscribeChannel(id) {
     // The channel picker and a card under it would point at nothing.
     if (state.ch === id) state.ch = null;
     render();
-    toast('Unsubscribed \u00b7 ' + channel.name, {
+    toast('Removed from your roster \u00b7 ' + channel.name, {
       label: 'Open on YouTube',
       run: () => window.open('https://www.youtube.com/channel/' + encodeURIComponent(id), '_blank', 'noopener')
     });

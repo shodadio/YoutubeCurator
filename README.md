@@ -96,15 +96,15 @@ One channel can be added by its own address instead: paste a `youtube.com/channe
 one that names the `@handle`, and Settings → Roster adds it. A handle does not carry the channel
 id, so it is looked up once from YouTube's own page; the next check gives the channel its name.
 
-Snoozing a channel keeps it out of every check for a week without unsubscribing, and it stays on
-the roster. Removing one takes it off the roster and leaves its videos in All, labelled as coming
-from a removed channel.
+Snoozing a channel keeps it out of every check for a week and keeps it on the roster. Removing
+one takes it off the roster and leaves its videos in All, labelled as coming from a removed
+channel.
 
-A panel's *More* menu, the player and the bar above the tabs carry Unsubscribe: one press takes
-that channel off the roster for good, and the note that follows opens the channel's own page on
-youtube.com in a new window. That page is where the subscription itself is ended. YoutubeCurator
-never touches your YouTube account, so a channel unsubscribed here is still subscribed there, and
-YouTube will not say it was changed.
+A panel's *More* menu, the player and the bar above the tabs carry Remove from your roster: one
+press takes that channel off the roster for good, and the note that follows opens the channel's own
+page on youtube.com in a new window. That page is where the subscription itself is ended.
+YoutubeCurator never touches your YouTube account, so a channel removed here is still subscribed
+there, and YouTube will not say it was changed.
 
 ## The three players
 
