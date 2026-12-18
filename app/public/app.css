@@ -208,8 +208,8 @@ button{touch-action:manipulation}
 .menurow:hover{background:var(--raised)}
 .menurow.danger{color:var(--danger)}
 
-/* Unsubscribe is the one press that cannot be taken back, so wherever it sits it is a muted
-   word, never a button beside the marks that can be undone. */
+/* Removing from the roster is the one press that cannot be taken back, so wherever it sits it
+   is a muted word, never a button beside the marks that can be undone. */
 .unsub{
   appearance:none;background:none;border:0;cursor:pointer;
   min-height:44px;padding:8px 0;

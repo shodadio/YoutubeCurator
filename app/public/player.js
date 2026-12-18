@@ -126,9 +126,10 @@ export function createPlayer({ el, video, channel, settings, ytdlp, beginPlay = 
     (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
       ' <button class="tlink" data-act="restart">Start over</button></p>' : '') +
     // The press that cannot be taken back sits apart from the four controls, and only for a
-    // channel still on the roster: a channel that left has nothing left to unsubscribe from.
+    // channel still on the roster: a channel that left has nothing left to remove from it.
+    // It says what it does: the channel is removed from the roster, not unsubscribed on YouTube.
     (onUnsubscribe ? '<p class="datanote unsub-note"><button class="unsub" data-act="unsub">' +
-      'Unsubscribe from ' + esc(channel ? channel.name : 'this channel') + '</button></p>' : '');
+      'Remove ' + esc(channel ? channel.name : 'this channel') + ' from your roster</button></p>' : '');
 
   const stage = el.querySelector('.stage');
   const strip = el.querySelector('.strip');
