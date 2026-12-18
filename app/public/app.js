@@ -25,9 +25,9 @@ const state = {
   prevTab: 'new',
   player: null,
   playNext: false,
-  // How much of All is on screen, and the two filters that sit above it.
+  // How much of All is on screen. The two filters above it are the watched setting the
+  // Settings switch shares, and the sort order that lives only here.
   showCount: 120,
-  unwatchedOnly: false,
   oldestFirst: false
 };
 
@@ -406,7 +406,6 @@ function visibleVideos() {
   const list = state.data.videos.filter(video => {
     if (video.id === state.open) return true;
     if (settings.hideWatched && video.watched) return false;
-    if (state.unwatchedOnly && video.watched) return false;
     if (state.ch && video.ch !== state.ch) return false;
     return !needle || matchesText(video, needle);
   });
@@ -447,11 +446,13 @@ function screenAll() {
   const sheet = channelSheet();
 
   const head = '<div class="lede"><h1>All</h1>' +
-    '<span class="tally">' + visible.length + ' of ' + state.data.videos.length + '</span></div>' +
+    '<span class="tally">' + visible.length + ' shown of ' + state.data.videos.length + '</span></div>' +
     '<div class="tools"><input class="search" id="search" type="search" placeholder="Search titles and channels" ' +
     'value="' + esc(state.q) + '" aria-label="Search titles and channels" /></div>' +
     '<div class="filters">' +
-      '<button class="chip" data-flag="unwatchedOnly" aria-pressed="' + state.unwatchedOnly + '">Unwatched only</button>' +
+      // The one switch for watched videos: it saves the same setting as Settings → Hide watched,
+      // so the chip and the switch always show the same state, and the screen keeps none of its own.
+      '<button class="chip" data-set="hideWatched" aria-pressed="' + state.data.settings.hideWatched + '">Unwatched only</button>' +
       '<button class="chip" data-flag="oldestFirst" aria-pressed="' + state.oldestFirst + '">Oldest first</button>' +
     '</div>' +
     '<div class="chanbar">' +
@@ -657,7 +658,8 @@ function screenSettings() {
 
     '<section class="section"><h2>Watching</h2>' +
       '<div class="setrow"><div><div class="label">Hide watched</div>' +
-        '<div class="sub">A video you mark watched leaves the list and does not come back.</div></div>' +
+        '<div class="sub">A video you mark watched leaves the list and does not come back. ' +
+        'This is the same switch as Unwatched only on All.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.hideWatched + '" data-set="hideWatched" aria-label="Hide watched"></button></div>' +
     '</section>' +
 
@@ -1302,7 +1304,7 @@ document.addEventListener('click', event => {
   const flag = event.target.closest('[data-flag]');
   if (flag) {
     const key = flag.dataset.flag;
-    if (key === 'unwatchedOnly' || key === 'oldestFirst') state[key] = !state[key];
+    if (key === 'oldestFirst') state[key] = !state[key];
     state.showCount = 120;
     render();
     return;
@@ -1351,10 +1353,11 @@ document.addEventListener('click', event => {
     // Saved carries no channel filter, so clearing its search must leave Everything's alone.
     if (clear.dataset.clear !== 'search') {
       state.ch = null;
-      // The two switches are filters too: "Clear filters" has to clear them or it lies.
-      state.unwatchedOnly = false;
+      // The two filters are filters too: "Clear filters" has to clear them or it lies. Unwatched
+      // only is the saved setting, so clearing it is a change the switch on Settings shows.
       state.oldestFirst = false;
       state.showCount = 120;
+      if (state.data.settings.hideWatched) { saveSettings({ hideWatched: false }); return; }
     }
     render();
     return;
