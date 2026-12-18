@@ -93,8 +93,10 @@ Settings → Roster → Import takes `subscriptions.csv` from Google Takeout
 replaces the roster and keeps the videos already stored.
 
 One channel can be added by its own address instead: paste a `youtube.com/channel/UC…` link, or
-one that names the `@handle`, and Settings → Roster adds it. A handle does not carry the channel
-id, so it is looked up once from YouTube's own page; the next check gives the channel its name.
+one that names the `@handle`, and the button beside it adds it. On an empty library the New screen
+asks for that one channel first, and checks it at once, so the first screen is not empty. Settings
+→ Roster carries the same field. A handle does not carry the channel id, so it is looked up once
+from YouTube's own page; the next check gives the channel its name.
 
 Snoozing a channel keeps it out of every check for a week and keeps it on the roster. Removing
 one takes it off the roster and leaves its videos in All, labelled as coming from a removed
