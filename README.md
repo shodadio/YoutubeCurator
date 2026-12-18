@@ -65,7 +65,8 @@ copy is the only thing that comes back, and Settings → Your data → Export is
   the bar above the tabs carry a bookmark; saving does not move a video, and marking one watched
   does not remove it from here.
 - **Settings** — reached from the top bar rather than the tabs, because it is a place you
-  configure, not a list you watch. A row of jumps at the top opens any section; the roster has a
+  configure, not a list you watch. The button in the top bar reads Done there, and pressing it
+  puts you back where you were. A row of jumps at the top opens any section; the roster has a
   filter that finds a channel by name, handle or id. Roster import, which player to use,
   SponsorBlock, auto-roll (play the next video when one ends, and keeps going through All when
   the current screen runs out of rows until you stop it or nothing is left unwatched),

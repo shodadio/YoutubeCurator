@@ -474,15 +474,15 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
     const blocked = state.attempts.filter(a => a.state === 'failed' && upstreamBlock(a.note)).length;
     chain.innerHTML = '<div class="attempts">' + rows + '</div>' +
       (blocked
-        ? '<p class="datanote">Those refusals are the instances\u2019 own servers being challenged by YouTube \u2014 ' +
-          'not your connection, and not your browser. The instance could not fetch the video, so it had nothing to ' +
+        ? '<p class="datanote">Those refusals are the public servers being challenged by YouTube \u2014 ' +
+          'not your connection, and not your browser. The server could not fetch the video, so it had nothing to ' +
           'pass on. The YouTube source plays directly in your browser; the local stream fetches on your machine.</p>'
         : '');
   }
 
   async function mountPiped() {
     state.attempts = [];
-    stage.innerHTML = '<div class="frame"><span class="note">Asking the instances for a stream\u2026</span></div>';
+    stage.innerHTML = '<div class="frame"><span class="note">Asking the public servers for a stream\u2026</span></div>';
 
     const hosts = pipedChain(settings);
     let askable = hosts.filter(host => !deadHosts.has(host));
@@ -516,22 +516,22 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
 
     const blocked = state.attempts.some(a => a.state === 'failed' && upstreamBlock(a.note));
     showError(blocked
-      ? 'YouTube refused each instance that answered \u2014 the block is on their server, not on your connection.'
-      : 'No instance returned a stream for this video. What each one said is listed below.', true);
+      ? 'YouTube refused each public server that answered \u2014 the block is on their server, not on your connection.'
+      : 'No public server returned a stream for this video. What each one said is listed below.', true);
   }
 
   async function mountLocal() {
     if (!ytdlp) {
-      showError('yt-dlp is not installed on this machine, so the local source cannot resolve a stream.', false);
+      showError('The helper program yt-dlp is not installed on this machine, so the local stream cannot be played.', false);
       return;
     }
-    stage.innerHTML = '<div class="frame"><span class="note">Asking yt-dlp on this machine\u2026</span></div>';
+    stage.innerHTML = '<div class="frame"><span class="note">Asking the helper program on this machine\u2026</span></div>';
     const res = await fetch('/api/stream?id=' + encodeURIComponent(video.id))
       .then(r => r.json().catch(() => ({})))
       .catch(() => ({}));
     if (destroyed) return;
     if (res.url) setVideoSource(res.url);
-    else showError(res.error || 'yt-dlp returned nothing.', false);
+    else showError(res.error || 'The helper program returned nothing.', false);
   }
 
   function mount() {

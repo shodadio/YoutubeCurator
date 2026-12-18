@@ -298,6 +298,13 @@ function scrollToCard(id) {
   window.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
 }
 
+// Closing what a button opened puts focus back on that button, so a keyboard or a screen reader
+// carries on from where it was instead of at the top of the page.
+function focusBack(selector) {
+  const el = selector ? document.querySelector(selector) : null;
+  if (el) el.focus();
+}
+
 // A prompt opens at the end of Settings, where the bottom bar covers it and its buttons sit out
 // of reach with nothing moving the view. Once it is drawn, bring it above the bar and put focus
 // on it, so the keyboard and a screen reader land there too. The bar is measured now, as it is
@@ -323,6 +330,9 @@ function bringPrompt() {
 // player closes, the search from the screen you left is dropped, and the new screen starts at the
 // top. A second tap on the screen you are on keeps it, and the video, as it is.
 function switchTab(name) {
+  // The button in the top bar reads Done while you are in Settings, so pressing it there is the
+  // way back to the screen you came from, as Escape is. A second tap on a tab still keeps it.
+  if (name === 'settings' && state.tab === 'settings') name = state.prevTab;
   if (name === state.tab) { setSheet(false); return; }
   // Settings is a screen you visit, not one you live in: Escape puts you back where you were.
   if (name === 'settings') { state.prevTab = state.tab; markBack(); }
@@ -390,8 +400,8 @@ function screenNew() {
         'placeholder="Paste a channel link or @handle" aria-label="Add a channel by its address" /></div>' +
       '<div class="actions"><button class="btn primary" data-add-channel="1">Add the channel</button></div>' +
       '<p>Or bring your whole list at once: Settings \u2192 Roster imports subscriptions.csv from ' +
-      'Google Takeout, or an OPML export.</p>' +
-      '<button class="tlink" data-goto="settings">Open settings</button></div>';
+      'Google Takeout, or an OPML file from another reader.</p>' +
+      '<button class="btn" data-goto="settings">Open settings</button></div>';
   }
 
   const unread = unreadVideos();
@@ -440,7 +450,7 @@ function screenNew() {
   // rather than beside the heading, where a stray thumb could reach it before reading anything.
   return head + shelf +
     '<div class="list">' + unread.map(cardHTML).join('') + '</div>' +
-    '<div class="list-end"><button class="tlink" data-markall="1">Mark all watched</button></div>';
+    '<div class="list-end"><button class="btn" data-markall="1">Mark all watched</button></div>';
 }
 
 // ---------- All ----------
@@ -720,7 +730,8 @@ function screenSettings() {
     ['set-danger', 'Danger']];
 
   return '<div class="lede"><h1>Settings</h1></div>' +
-    '<p class="lede-sub">The choices behind the app. Everything here is one switch or one file.</p>' +
+    '<p class="lede-sub">The choices behind the app. Everything here is one switch or one file. ' +
+      'It is dark by design.</p>' +
     '<nav class="filters" aria-label="Settings sections">' +
       jumps.map(([id, label]) => '<button class="chip" data-jump="' + id + '">' + label + '</button>').join('') +
     '</nav>' +
@@ -748,20 +759,20 @@ function screenSettings() {
     '<section class="section" id="set-player"><h2>Playback</h2>' +
       '<p class="hint">Where the picture comes from. The ad-free sources never ask YouTube for an ad-bearing player, so there is nothing to block.</p>' +
       '<div class="chips">' +
-        [['youtube', 'YouTube'], ['piped', 'Piped instance'], ['local', 'Local stream']]
+        [['youtube', 'YouTube'], ['piped', 'Public server'], ['local', 'Local stream']]
           .map(([value, label]) => '<button class="chip" data-source="' + value + '" aria-pressed="' + (s.player === value) + '">' + label + '</button>')
           .join('') +
       '</div>' +
       '<p class="datanote">' + playerNote(s.player) + '</p>' +
       (s.player === 'piped'
-        ? '<div class="tools"><input class="search" id="piped-api" value="' + esc(s.pipedApi) + '" aria-label="Piped API instance" /></div>' +
-          '<p class="datanote">One instance failing is expected, so the rest are tried in turn: <b>' +
+        ? '<div class="tools"><input class="search" id="piped-api" value="' + esc(s.pipedApi) + '" aria-label="Public server address" /></div>' +
+          '<p class="datanote">One server failing is expected, so the rest are tried in turn: <b>' +
           esc([s.pipedApi].concat(PIPED_FALLBACK.filter(host => host !== s.pipedApi)).join(' \u2192 ')) + '</b>. The last one that worked ' +
-          'is tried next, and a host that fails outright is left alone until you reload.</p>'
+          'is tried next, and a server that fails outright is left alone until you reload.</p>'
         : '') +
       (s.player === 'local' && !state.meta.ytdlp
-        ? '<p class="datanote error">yt-dlp was not found on this machine, so the local source cannot resolve a stream. ' +
-          'Install it, or use one of the other two sources.</p>'
+        ? '<p class="datanote error">The helper program yt-dlp was not found on this machine, so the local ' +
+          'stream cannot be played. Install it, or use one of the other two sources.</p>'
         : '') +
       (s.player === 'local'
         ? '<div class="chips" style="margin-top:6px">' +
@@ -773,7 +784,8 @@ function screenSettings() {
             '1080p, and a smaller file starts sooner.</p>'
         : '') +
       '<div class="setrow" style="margin-top:6px"><div><div class="label">Skip sponsor segments</div>' +
-        '<div class="sub">SponsorBlock, looked up by video id. Skips the in-video sponsor read \u2014 not YouTube\u2019s ads.</div></div>' +
+        '<div class="sub">SponsorBlock, a public list of sponsor times, looked up by video id. Skips the ' +
+        'in-video sponsor read \u2014 not YouTube\u2019s ads.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.sponsorBlock + '" data-set="sponsorBlock" aria-label="Skip sponsor segments"></button></div>' +
       '<div class="setrow" style="margin-top:6px"><div><div class="label">Play the next one automatically</div>' +
         '<div class="sub">When a video ends, the next card on this screen opens and starts \u2014 straight down the list, no countdown.</div></div>' +
@@ -787,10 +799,10 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section" id="set-data"><h2>Your data</h2>' +
-      '<p class="hint">The roster, the videos and these settings are one JSON file on this machine, in ' +
+      '<p class="hint">The roster, the videos and these settings are one file on this machine: ' +
         '<code>data/youtubecurator.json</code>. Keep a copy and you can bring it back, or move it to another computer.</p>' +
       '<p class="datanote">Before the first change of each day, YoutubeCurator also keeps a copy of the library ' +
-        'as it found it — seven days deep, in <code>data/youtubecurator-backups/</code>.</p>' +
+        'as it found it — seven days deep, in a folder beside the library.</p>' +
       '<div class="actions">' +
         '<button class="btn primary" data-export="1">Export a copy</button>' +
         '<button class="btn" data-restore="1">Restore from a backup</button>' +
@@ -829,8 +841,8 @@ function screenSettings() {
 
 function playerNote(source) {
   if (source === 'youtube') return 'YouTube\u2019s own embed. Ads play, and the private mode sends no cookies. SponsorBlock reads the playhead from the player\u2019s own API and seeks past the read.';
-  if (source === 'piped') return 'A Piped instance resolves the stream and serves it: no ads, no YouTube player. Public instances come and go, so one failing is expected \u2014 the next on the list is tried automatically.';
-  return 'The stream is resolved on this machine with yt-dlp and played directly, so there is no ad-bearing player at all.';
+  if (source === 'piped') return 'A public server resolves the stream and serves it: no ads, no YouTube player. Public servers come and go, so one failing is expected \u2014 the next on the list is tried automatically.';
+  return 'The stream is resolved on this machine by a helper program, yt-dlp, and played directly, so there is no ad-bearing player at all.';
 }
 
 function restorePrompt() {
@@ -878,7 +890,7 @@ function resetPrompt() {
   if (!state.pendingReset) return '';
   return '<div class="confirm danger"><p><b>Erase everything?</b> The roster (' + state.data.channels.length +
     ' channel' + (state.data.channels.length === 1 ? '' : 's') + '), the ' + state.data.videos.length + ' videos it has seen, your watched marks and these ' +
-    'settings are deleted from <code>data/youtubecurator.json</code>. A copy you already exported is a file on your ' +
+    'settings are deleted from the library file on this machine. A copy you already exported is a file on your ' +
     'disk and is not touched. This cannot be undone.</p>' +
     '<div class="actions" style="margin-top:0">' +
       '<button class="btn danger" data-apply-reset="1">Erase everything</button>' +
@@ -895,9 +907,10 @@ function updateChrome() {
   document.querySelectorAll('[role="tab"]').forEach(tab => {
     tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab));
   });
-  // Settings left the tab row, so it is marked as the current page rather than a selected tab.
-  const set = $('.set');
-  if (set) set.setAttribute('aria-current', state.tab === 'settings' ? 'page' : 'false');
+  // The button that opens Settings reads Done while you are there: pressing it again is the way
+  // back, so it is never a pressed-in button that does nothing.
+  const label = $('.set-label');
+  if (label) label.textContent = state.tab === 'settings' ? 'Done' : 'Settings';
 }
 
 // The dock is the promise that the video is still there once the list has scrolled away: one tap
@@ -1566,9 +1579,15 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     // Escape steps back one layer and never further: the More menu, then the channel list,
     // then the video, then a search, then Settings. Being on a phone with no Escape key costs
-    // nothing here.
-    if (state.menu) { state.menu = null; render(); return; }
-    if (state.sheet) { setSheet(false); return; }
+    // nothing here. What closes from a button puts focus back on that button.
+    if (state.menu) {
+      const id = state.menu.id;
+      state.menu = null;
+      render();
+      focusBack('[data-more="' + id + '"]');
+      return;
+    }
+    if (state.sheet) { setSheet(false); focusBack('[data-sheet]'); return; }
     if (state.open) { state.open = null; render(); return; }
     if (state.q) { state.q = ''; render(); return; }
     if (state.tab === 'settings') switchTab(state.prevTab);
