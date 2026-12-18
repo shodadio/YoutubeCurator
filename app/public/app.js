@@ -365,10 +365,18 @@ window.addEventListener('popstate', () => {
 function screenNew() {
   const channels = state.data.channels;
   if (!channels.length) {
+    // A stranger's first step: add one channel by its address, with the one instruction a phone
+    // needs to get that address. A Takeout file arrives a day late and an OPML export may not
+    // exist, so both wait as a second way rather than being the first step.
     return '<div class="lede"><h1>New</h1></div>' +
       '<div class="empty"><h3>No channels yet</h3>' +
-      '<p>YoutubeCurator has no roster, so there is nothing to check. Import subscriptions.csv from Google ' +
-      'Takeout \u2014 it lives in YouTube and YouTube Music \u2192 subscriptions \u2014 or an OPML export.</p>' +
+      '<p>Add a channel to start. In the YouTube app, open the channel, tap Share, then Copy link ' +
+      '\u2014 a channel address or its @handle can be pasted here.</p>' +
+      '<div class="tools"><input class="search" id="channel-add" type="text" ' +
+        'placeholder="Paste a channel link or @handle" aria-label="Add a channel by its address" /></div>' +
+      '<div class="actions"><button class="btn primary" data-add-channel="1">Add the channel</button></div>' +
+      '<p>Or bring your whole list at once: Settings \u2192 Roster imports subscriptions.csv from ' +
+      'Google Takeout, or an OPML export.</p>' +
       '<button class="tlink" data-goto="settings">Open settings</button></div>';
   }
 
@@ -1104,6 +1112,7 @@ function saveResume(id, seconds) {
 // A channel by its address rather than by a file. The server resolves it; the next check gives it
 // the name its feed carries.
 async function addChannelFrom(text) {
+  const first = !state.data.channels.length;
   try {
     const res = await api('/api/channels/add', { method: 'POST', body: { text } });
     state.data = res.data;
@@ -1112,6 +1121,9 @@ async function addChannelFrom(text) {
     toast(res.report.added
       ? 'Added ' + res.report.name
       : res.report.name + ' is already on the roster');
+    // The first channel on an empty library is the whole point of first run: ask it for its
+    // videos at once, so New has something to show without a reload.
+    if (first && res.report.added) check();
   } catch (error) { toast(error.message); }
 }
 
@@ -1510,6 +1522,13 @@ document.addEventListener('keydown', event => {
     if (state.open) { state.open = null; render(); return; }
     if (state.q) { state.q = ''; render(); return; }
     if (state.tab === 'settings') switchTab(state.prevTab);
+    return;
+  }
+  // Enter in the add-a-channel field is the same press as the button beside it, on New and on
+  // Settings: the field is not in a form, so the key is given to the button by hand.
+  if (event.key === 'Enter' && event.target && event.target.id === 'channel-add') {
+    const add = $('[data-add-channel]');
+    if (add) { event.preventDefault(); add.click(); }
     return;
   }
   // The three screens announce themselves as tabs, so the arrow keys move between them, all the
