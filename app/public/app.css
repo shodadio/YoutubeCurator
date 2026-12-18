@@ -525,6 +525,22 @@ body.is-sheet{overflow:hidden}
   .sheet{padding:14px var(--pad) 0}
 }
 
+/* From a laptop's width the list is two cards across: at 680px a 60-video screen was fifty
+   screens of scroll, and one card and a bit to a screen. A day heading spans both columns,
+   and the rule between cards goes, because two columns have no single line to draw it on. */
+@media (min-width:900px){
+  :root{--col:1120px}
+  .list{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+    column-gap:28px;row-gap:26px;align-items:start;
+  }
+  .list > * + *,.list > .day + *{margin-top:0}
+  .list > .day{grid-column:1 / -1}
+  .list > .row + .row{padding-top:0;border-top:0}
+  /* The bottom tabs stay a phone's width in the middle of the wide window. */
+  .tabs{max-width:560px;margin:0 auto}
+}
+
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
