@@ -57,7 +57,8 @@ copy is the only thing that comes back, and Settings → Your data → Export is
   you back to whatever is playing. Search filters titles and channels; two switches narrow it to
   *Unwatched only* or put *Oldest first*; one *All channels* button opens a searchable list of the
   roster. The list arrives a screenful at a time, so a library of a few thousand videos is not
-  drawn in one go.
+  drawn in one go. In a window at least 900px wide the list is two cards across, and a day
+  heading spans both.
 - **Saved** — the videos you kept, newest first, with the same search box as All. Every panel and
   the bar above the tabs carry a bookmark; saving does not move a video, and marking one watched
   does not remove it from here.
