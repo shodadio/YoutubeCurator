@@ -48,3 +48,21 @@ test('the install manifest names the app and its pictures', () => {
   const page = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
   assert.match(page, /rel="manifest"/, 'the page points at it');
 });
+
+// A copy made before the rename carries the short name, and a copy made since carries the long
+// one. Both have to name the same day: the day's copy is the only way back from a reset, so it
+// cannot be the one thing that cannot say when it was taken.
+test('a daily copy names the day its file carries, under either name', async () => {
+  const { snapshotDay, snapshotWhen } = await import(path.join(PUBLIC, 'snapshot-name.js'));
+  const now = new Date(2026, 11, 11, 9, 0, 0);
+
+  assert.equal(snapshotWhen('youtubecurator-2026-12-09.json', now), '2 days ago');
+  assert.equal(snapshotWhen('quiet-2026-12-09.json', now), '2 days ago');
+  assert.equal(snapshotWhen('youtubecurator-2026-12-11.json', now), 'today');
+  assert.equal(snapshotWhen('quiet-2026-12-10.json', now), 'yesterday');
+  assert.equal(snapshotWhen('notes.txt', now), 'an undated day');
+
+  assert.equal(snapshotDay('youtubecurator-2026-12-09.json'), snapshotDay('quiet-2026-12-09.json'));
+  assert.notEqual(snapshotDay('youtubecurator-2026-12-09.json'), 'that day');
+  assert.equal(snapshotDay('notes.txt'), 'that day');
+});
