@@ -63,10 +63,11 @@ copy is the only thing that comes back, and Settings → Your data → Export is
   the bar above the tabs carry a bookmark; saving does not move a video, and marking one watched
   does not remove it from here.
 - **Settings** — reached from the top bar rather than the tabs, because it is a place you
-  configure, not a list you watch. Roster import, which player to use, SponsorBlock, auto-roll
-  (play the next video when one ends, and keeps going through All when the current screen runs
-  out of rows until you stop it or nothing is left unwatched), export/restore, and the danger
-  zone.
+  configure, not a list you watch. A row of jumps at the top opens any section; the roster has a
+  filter that finds a channel by name, handle or id. Roster import, which player to use,
+  SponsorBlock, auto-roll (play the next video when one ends, and keeps going through All when
+  the current screen runs out of rows until you stop it or nothing is left unwatched),
+  export/restore, and the danger zone.
 
 Videos are checked when you open the app (if *Refresh when I open the app* is on) or when you
 ask it to check. There is no polling and no scheduled job.
