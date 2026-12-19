@@ -77,3 +77,11 @@ test('the install keeps the shell offline and leaves the library to the server',
   const app = fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8');
   assert.match(app, /serviceWorker\.register\('\/sw\.js'\)/, 'the page registers the worker');
 });
+
+// A long video should not put the phone to sleep. The page holds the screen awake while a
+// video plays, and asks again when the page returns from the background.
+test('a playing video keeps the screen awake', () => {
+  const player = fs.readFileSync(path.join(PUBLIC, 'player.js'), 'utf8');
+  assert.match(player, /navigator\.wakeLock\.request\('screen'\)/, 'the screen lock is asked for');
+  assert.match(player, /visibilitychange/, 'the lock is asked for again on return');
+});
