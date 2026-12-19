@@ -118,7 +118,24 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
     '<div class="chain"></div>' +
     '<div class="actions">' +
       '<button class="btn primary" data-act="watch">' + (video.watched ? 'Mark unwatched' : 'Mark watched') + '</button>' +
-      '<button class="btn" data-act="open" aria-label="Open on YouTube">YouTube</button>' +
+      // The panel's own marks, on the side a card keeps them: Save and the More menu stay in
+      // reach while the video plays. Open on YouTube sits in the More menu with the channel
+      // removal, and opens a new window so closing it returns here where you left off.
+      '<span class="row-acts player-acts">' +
+        '<button class="row-save" data-save="' + esc(video.id) + '" aria-pressed="' + (video.saved === true) + '" ' +
+          'aria-label="' + (video.saved === true ? 'Remove from saved' : 'Save this video') + '">' +
+          '<svg viewBox="0 0 24 24" fill="' + (video.saved === true ? 'currentColor' : 'none') + '" stroke="currentColor" ' +
+            'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M7 4.5h10a1 1 0 0 1 1 1v15L12 16.5l-6 4v-15a1 1 0 0 1 1-1z"/>' +
+          '</svg>' +
+        '</button>' +
+        '<button class="row-more" data-more="' + esc(video.id) + '" aria-haspopup="menu" aria-expanded="false" ' +
+          'aria-label="More for ' + esc(video.title) + '">' +
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+            '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>' +
+          '</svg>' +
+        '</button>' +
+      '</span>' +
     '</div>' +
     (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
       ' <button class="tlink" data-act="restart">Start over</button></p>' : '');
@@ -175,7 +192,6 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
   function sponsorText() {
     if (state.segState === 'loading') return 'SponsorBlock: looking up segments\u2026';
     if (state.segState === 'error') return 'SponsorBlock: could not be reached, so nothing will be skipped.';
-    if (state.segState === 'none') return 'SponsorBlock: no segments for this video.';
     if (!state.segments.length) return '';
     const total = Math.round(state.segments.reduce((sum, s) => sum + (s.end - s.start), 0));
     return 'SponsorBlock: ' + state.segments.length + ' segment' + (state.segments.length === 1 ? '' : 's') +
@@ -188,7 +204,10 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
   }
 
   function paintNote() {
-    if (!destroyed) note.textContent = sponsorText();
+    if (destroyed) return;
+    const text = sponsorText();
+    note.textContent = text;
+    note.hidden = !text;
   }
 
   function stripInner() {
@@ -545,7 +564,6 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
     if (!button) return;
     const act = button.dataset.act;
     if (act === 'watch') onWatched(!video.watched);
-    else if (act === 'open') window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(video.id), '_blank', 'noopener');
     // The note goes away when the playhead really is back at the start, not when the button is
     // pressed: a player that ignores the seek would otherwise say "started over" and not be.
     else if (act === 'restart') {
@@ -565,6 +583,16 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       video.watched = watched;
       const button = el.querySelector('[data-act="watch"]');
       if (button) button.textContent = watched ? 'Mark unwatched' : 'Mark watched';
+    },
+    // The same in-place flip for a save, so the video does not restart under you.
+    setSaved(saved) {
+      video.saved = saved;
+      const button = el.querySelector('[data-save]');
+      if (!button) return;
+      button.setAttribute('aria-pressed', String(saved));
+      button.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save this video');
+      const icon = button.querySelector('svg');
+      if (icon) icon.setAttribute('fill', saved ? 'currentColor' : 'none');
     },
     destroy() {
       destroyed = true;

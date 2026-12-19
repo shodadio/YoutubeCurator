@@ -261,10 +261,31 @@ function openMenu(id, button) {
   state.menu = {
     id,
     top,
-    right: Math.max(12, Math.round(window.innerWidth - rect.right))
+    right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+    dock: Boolean(button.closest('.dock'))
   };
   markBack();
-  render();
+  paintMenu();
+}
+
+// The More menu sits over the page rather than inside it: opening or closing it must not redraw
+// the screen, or the player would be rebuilt and stop under the reader.
+let menuHost = null;
+function paintMenu() {
+  if (!menuHost) {
+    menuHost = document.createElement('div');
+    document.body.appendChild(menuHost);
+  }
+  menuHost.innerHTML = menuHTML();
+  document.querySelectorAll('[data-more]').forEach(button => {
+    button.setAttribute('aria-expanded', String(Boolean(state.menu && state.menu.id === button.dataset.more)));
+  });
+}
+
+function closeMenu() {
+  state.menu = null;
+  paintMenu();
+  if (!layerOpen()) unmarkBack();
 }
 
 function menuHTML() {
@@ -377,7 +398,7 @@ window.addEventListener('popstate', () => {
     return;
   }
   if (!layerOpen()) return;
-  if (state.menu) { state.menu = null; render(); }
+  if (state.menu) { closeMenu(); }
   else if (state.sheet) setSheet(false);
   else if (state.open) { state.open = null; render(); }
   else switchTab(state.prevTab);
@@ -936,6 +957,15 @@ function renderDock() {
     '<button class="dock-x" data-save="' + esc(video.id) + '" aria-pressed="' + saved + '" ' +
       'aria-label="' + (saved ? 'Remove from saved' : 'Save this video') + '">' +
       (saved ? 'Saved' : 'Save') + '</button>' +
+    // The dock keeps the marks reachable once the playing card has scrolled away: Save sits
+    // beside the More menu, as the bookmark and three dots sit on a card's foot.
+    '<button class="dock-x dock-more" data-more="' + esc(video.id) + '" aria-haspopup="menu" ' +
+      'aria-expanded="' + Boolean(state.menu && state.menu.id === video.id) + '" ' +
+      'aria-label="More for ' + esc(video.title) + '">' +
+      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+        '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>' +
+      '</svg>' +
+    '</button>' +
     '<button class="dock-x" data-close-player="1" aria-label="Close the player">Close</button>';
 }
 
@@ -944,7 +974,7 @@ function render() {
   $('#view').innerHTML = (state.tab === 'new' ? screenNew()
     : state.tab === 'all' ? screenAll()
     : state.tab === 'saved' ? screenSaved()
-    : screenSettings()) + menuHTML();
+    : screenSettings());
 
   document.body.classList.toggle('is-sheet', Boolean(state.sheet));
 
@@ -955,6 +985,7 @@ function render() {
 
   mountSlot();
   renderDock();
+  paintMenu();
 
   // Whatever closed the last layer, its marker goes with it.
   if (!layerOpen()) unmarkBack();
@@ -1106,9 +1137,11 @@ async function markSaved(id, saved) {
   try {
     const res = await api('/api/saved', { method: 'POST', body: { id, saved } });
     state.data = res.data;
-    // Like a watched mark: an open player keeps playing, and the bar's Save flips in place.
-    if (state.open === id && state.player) renderDock();
-    else render();
+    // Like a watched mark: an open player keeps playing, and its Save and the bar's flip in place.
+    if (state.open === id && state.player) {
+      state.player.setSaved(saved);
+      renderDock();
+    } else render();
     toast(saved ? 'Saved \u00b7 it is in the Saved screen' : 'Removed from saved');
   } catch (error) { toast(error.message); }
 }
@@ -1293,13 +1326,12 @@ document.addEventListener('click', event => {
   if (moreButton) { openMenu(moreButton.dataset.more, moreButton); return; }
 
   const menuClose = event.target.closest('[data-menu-close]');
-  if (menuClose) { state.menu = null; render(); return; }
+  if (menuClose) { closeMenu(); return; }
 
   const menuOpen = event.target.closest('[data-menu-open]');
   if (menuOpen) {
     const id = menuOpen.dataset.menuOpen;
-    state.menu = null;
-    render();
+    closeMenu();
     window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(id), '_blank', 'noopener');
     return;
   }
@@ -1582,9 +1614,9 @@ document.addEventListener('keydown', event => {
     // nothing here. What closes from a button puts focus back on that button.
     if (state.menu) {
       const id = state.menu.id;
-      state.menu = null;
-      render();
-      focusBack('[data-more="' + id + '"]');
+      const dock = state.menu.dock;
+      closeMenu();
+      focusBack(dock ? '.dock [data-more]' : '[data-more="' + id + '"]');
       return;
     }
     if (state.sheet) { setSheet(false); focusBack('[data-sheet]'); return; }
