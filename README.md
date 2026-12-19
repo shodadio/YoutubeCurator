@@ -132,6 +132,9 @@ both marks stay reachable once the playing card has scrolled away.
 SponsorBlock segments are looked up by video id and skipped in the player, including on the
 YouTube source, and the skip is shown in the player rather than happening invisibly.
 
+While a video plays the screen stays awake, so the phone does not sleep under a long video. A
+browser that cannot hold the screen open plays as before.
+
 A video reopens where you stopped it. The playhead is written when you pause, finish or close the
 player, into `app/data/positions.json` beside the library rather than inside it — a bookmark is
 written far more often than anything else changes, and it should not rewrite every video you have

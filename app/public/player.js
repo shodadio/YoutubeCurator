@@ -24,6 +24,43 @@ const deadHosts = new Map();
 let lastGoodHost = '';
 let ytApi = null;
 
+// ---------- keeping the screen on ----------
+// A video you are watching should not put the phone to sleep. The browser drops a wake lock
+// whenever the page goes to the background, so it is asked for again when the page is back and
+// a video is still playing. A browser without the feature just plays as before.
+let wakeLock = null;
+let wakePending = false;
+let playing = false;
+function keepAwake(on) {
+  playing = on;
+  if (!on) {
+    const lock = wakeLock;
+    wakeLock = null;
+    if (lock) lock.release().catch(() => {});
+    return;
+  }
+  if (wakeLock || wakePending || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  wakePending = true;
+  navigator.wakeLock.request('screen')
+    .then(lock => {
+      wakePending = false;
+      if (!playing || document.visibilityState !== 'visible') { lock.release().catch(() => {}); return; }
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    })
+    .catch(() => { wakePending = false; });
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (playing) keepAwake(true);
+      return;
+    }
+    // A hidden page loses its lock: forget it so a return asks again.
+    wakeLock = null;
+  });
+}
+
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtTime = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const upstreamBlock = note => /LOGIN_REQUIRED|blocked anonymous watch|Sign in to confirm/i.test(String(note || ''));
@@ -425,10 +462,10 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
             // Only real playback counts as started. Buffering can arrive while a refused
             // autoplay sits on its poster, and treating that as a start would skip the muted
             // retry and leave the roll paused.
-            if (event.data === 1) { startedOnce = true; startTick(); }
+            if (event.data === 1) { startedOnce = true; startTick(); keepAwake(true); }
             else if (event.data === 3) startTick();
-            else if (event.data === 2) report();
-            else if (event.data === 0) { stopTick(); dropResume(); report(); rollOn(); }
+            else if (event.data === 2) { keepAwake(false); report(); }
+            else if (event.data === 0) { keepAwake(false); stopTick(); dropResume(); report(); rollOn(); }
           }
         }
       });
@@ -456,7 +493,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       if (canResume(media.duration)) { try { media.currentTime = lastTime; } catch { dropResume(); } }
       else dropResume();
     });
-    media.addEventListener('playing', () => { startedOnce = true; });
+    media.addEventListener('playing', () => { startedOnce = true; keepAwake(true); });
     media.addEventListener('timeupdate', () => {
       lastTime = Math.round(media.currentTime);
       notePlayed();
@@ -464,8 +501,8 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       skipAt(media.currentTime, seconds => { media.currentTime = seconds; });
     });
     // Pausing is the moment the reader is most likely to leave: hand the playhead back then.
-    media.addEventListener('pause', () => { if (!media.ended) report(); });
-    media.addEventListener('ended', () => { dropResume(); report(); rollOn(); });
+    media.addEventListener('pause', () => { keepAwake(false); if (!media.ended) report(); });
+    media.addEventListener('ended', () => { keepAwake(false); dropResume(); report(); rollOn(); });
     media.src = url;
     if (beginPlay) {
       const started = media.play();
@@ -596,6 +633,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
     },
     destroy() {
       destroyed = true;
+      keepAwake(false);
       report();
       stopTick();
       if (fallbackTimer) clearTimeout(fallbackTimer);
