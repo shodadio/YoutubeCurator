@@ -986,6 +986,7 @@ function render() {
   mountSlot();
   renderDock();
   paintMenu();
+  placeToast();
 
   // Whatever closed the last layer, its marker goes with it.
   if (!layerOpen()) unmarkBack();
@@ -1065,6 +1066,15 @@ function mountSlot() {
 
 let toastTimer = null;
 let toastAction = null;
+// The bottom bar is taller while a video plays: measuring it as the note opens keeps the note
+// clear of the dock, so a long note is read whole rather than cut off behind the bar.
+function placeToast() {
+  const note = $('#toast');
+  const foot = $('.foot');
+  if (!note || !foot) return;
+  note.style.bottom = Math.round(foot.getBoundingClientRect().height) + 12 + 'px';
+}
+
 // A toast can offer to take back what it just announced. The one thing worth undoing is the mark
 // that hides a whole screen, so it waits longer than a plain note and leaves without a word.
 function toast(message, action) {
@@ -1073,6 +1083,7 @@ function toast(message, action) {
   el.innerHTML = esc(message) + (action
     ? ' <button class="toast-act" data-toast-act="1">' + esc(action.label) + '</button>'
     : '');
+  placeToast();
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
