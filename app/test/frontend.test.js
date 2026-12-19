@@ -85,3 +85,15 @@ test('a playing video keeps the screen awake', () => {
   assert.match(player, /navigator\.wakeLock\.request\('screen'\)/, 'the screen lock is asked for');
   assert.match(player, /visibilitychange/, 'the lock is asked for again on return');
 });
+
+// One family for the whole app, self-hosted so it still shows with no network.
+test('the whole app uses one self-hosted family', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'app.css'), 'utf8');
+  assert.match(css, /font-family:'Inter'/, 'Inter is self-hosted');
+  assert.match(css, /--sans:'Inter'/, 'the app uses Inter');
+  assert.match(css, /--display:'Inter'/, 'the panels use Inter');
+  const page = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  assert.match(page, /rel="preload" href="\/fonts\/InterVariable\.woff2"/, 'the page preloads it');
+  const worker = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8');
+  assert.match(worker, /\/fonts\/InterVariable\.woff2/, 'the offline shell keeps it');
+});

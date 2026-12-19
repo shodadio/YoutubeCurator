@@ -25,7 +25,8 @@ const SHELL = [
   '/fonts/satoshi-500.woff2',
   '/fonts/satoshi-700.woff2',
   '/fonts/dm-sans-500.woff2',
-  '/fonts/dm-sans-700.woff2'
+  '/fonts/dm-sans-700.woff2',
+  '/fonts/InterVariable.woff2'
 ];
 
 self.addEventListener('install', event => {
