@@ -471,9 +471,11 @@ export function createApp({
 
         for (const record of list(body.saved)) {
           const clean = normalise({ videos: [record] }).videos[0];
-          if (!clean || !onRoster.has(clean.ch)) continue;
+          if (!clean) continue;
           const video = known.get(clean.id);
           if (video) { video.saved = true; continue; }
+          // A saved video is put back whole only while its channel is still on the roster.
+          if (!onRoster.has(clean.ch)) continue;
           data.videos.push(Object.assign(clean, { saved: true }));
           known.set(clean.id, clean);
         }
