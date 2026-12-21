@@ -95,7 +95,7 @@ fifteen; anything older than that never gets one.
 
 Settings → Roster → Import takes `subscriptions.csv` from Google Takeout
 (YouTube and YouTube Music → subscriptions → `subscriptions.csv`) or an OPML export. Importing
-replaces the roster and keeps the videos already stored.
+replaces the roster; the videos of a channel it no longer lists go with it.
 
 One channel can be added by its own address instead: paste a `youtube.com/channel/UC…` link, or
 one that names the `@handle`, and the button beside it adds it. On an empty library the New screen
@@ -104,11 +104,11 @@ asks for that one channel first, and checks it at once, so the first screen is n
 from YouTube's own page; the next check gives the channel its name.
 
 Snoozing a channel keeps it out of every check for a week and keeps it on the roster. Removing
-one takes it off the roster and leaves its videos in All, labelled as coming from a removed
-channel.
+one takes it off the roster and takes its videos with it, saved or not, so nothing from a removed
+feed shows again.
 
 A panel's *More* menu and the playing bar's *More* menu carry Remove from your roster: one
-press takes that channel off the roster for good, and the note that follows opens the channel's
+press takes that channel and its videos off the roster for good, and the note that follows opens the channel's
 own page on youtube.com in a new window. That page is where the subscription itself is ended.
 YoutubeCurator never touches your YouTube account, so a channel removed here is still subscribed
 there, and YouTube will not say it was changed.

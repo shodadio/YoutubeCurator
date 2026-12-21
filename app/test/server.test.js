@@ -826,15 +826,46 @@ test('an @handle is looked up, and the page names the channel', async t => {
   assert.equal(added.data.channels[0].handle, '@mkbhd');
 });
 
-test('a channel that left the roster keeps its videos', async t => {
+test('a channel that left the roster takes its videos with it', async t => {
   const { base } = await start(t);
   await post(base, '/api/roster', { text: CSV });
   await post(base, '/api/refresh');
+  const first = await (await fetch(base + '/api/state')).json();
+  const gone = first.data.videos.find(v => v.ch === A);
+  await post(base, '/api/saved', { id: gone.id, saved: true });
+  await post(base, '/api/watched', { id: gone.id, watched: true });
 
   const after = await (await post(base, '/api/channels/remove', { id: A })).json();
   assert.equal(after.data.channels.length, 1);
-  assert.equal(after.data.videos.length, 2, 'the videos stay, to be labelled as removed');
+  assert.deepEqual(after.data.videos.map(v => v.ch), [B], 'the removed channel leaves no videos');
   assert.equal((await post(base, '/api/channels/remove', { id: 'UCnotarealchannelid00000' })).status, 404);
+});
+
+test('videos of a channel off the roster are hidden even when already stored', async t => {
+  const { base, dataDir } = await start(t);
+  fs.writeFileSync(path.join(dataDir, 'youtubecurator.json'), JSON.stringify({
+    channels: [{ id: A, name: 'Kept' }],
+    videos: [
+      { id: 'aaaaaaaaaaa', ch: A, title: 'Kept video', published: '2026-12-05T18:00:00Z' },
+      { id: 'bbbbbbbbbbb', ch: B, title: 'Gone video', published: '2026-12-05T18:00:00Z', saved: true }
+    ]
+  }));
+  const body = await (await fetch(base + '/api/state')).json();
+  assert.deepEqual(body.data.videos.map(v => v.id), ['aaaaaaaaaaa']);
+});
+
+test('a saved copy from a channel off the roster does not bring it back', async t => {
+  const { base } = await start(t);
+  await post(base, '/api/roster', { text: CSV });
+  const first = await (await post(base, '/api/refresh')).json();
+  const gone = first.data.videos.find(v => v.ch === A);
+  await post(base, '/api/channels/remove', { id: A });
+
+  const back = await (await post(base, '/api/marks/restore', {
+    saved: [gone], watched: [{ id: gone.id }]
+  })).json();
+  assert.equal(back.report.saved, 0);
+  assert.equal(back.data.videos.some(v => v.id === gone.id), false);
 });
 
 test('the local source asks for the height the reader chose', async t => {
