@@ -39,6 +39,13 @@ function pruneNotes(data) {
   meta.missed = (meta.missed || []).filter(m => m && onRoster.has(m.ch));
 }
 
+// A channel taken off the roster takes its videos with it: a removed feed leaves nothing behind
+// to show under a name that is no longer on the roster.
+function pruneVideos(data) {
+  const onRoster = new Set(data.channels.map(c => c.id));
+  data.videos = data.videos.filter(video => onRoster.has(video.ch));
+}
+
 // The public folder holds exactly five kinds of file. The image and font types matter: these are
 // served with nosniff, so an icon or a face sent as opaque bytes is one the browser may refuse.
 const TYPES = {
@@ -199,6 +206,7 @@ export function createApp({
   // live in their own file, so saving one never rewrites the library.
   const current = () => {
     const loaded = loadStore(dataDir);
+    pruneVideos(loaded.data);
     const positions = loadPositions(dataDir);
     loaded.data = Object.assign(loaded.data, {
       videos: applyPositions(loaded.data.videos, positions)
@@ -238,6 +246,7 @@ export function createApp({
     if (!newest) return null;
     try {
       const data = normalise(JSON.parse(fs.readFileSync(newest.file, 'utf8')));
+      pruneVideos(data);
       if (!data.channels.length && !data.videos.length) return { notice: newest.notice };
       return { name: newest.name, channels: data.channels.length, videos: data.videos.length, data, notice: newest.notice };
     } catch { return { notice: newest.notice }; }
@@ -431,11 +440,13 @@ export function createApp({
         }
         const { data } = current();
         // Importing replaces the roster. A channel that is still listed keeps the snooze it had;
-        // one that is not listed is gone, and its videos stay in All under "Removed channel".
+        // the videos of one that is not listed leave with it, so nothing is shown under a channel
+        // that is no longer on the roster.
         data.channels = parsed.channels.map(c => {
           const prior = data.channels.find(x => x.id === c.id);
           return Object.assign({}, c, { snoozedUntil: prior ? prior.snoozedUntil : '' });
         });
+        pruneVideos(data);
         pruneNotes(data);
         saveStore(dataDir, data);
         json(res, 200, {
@@ -456,10 +467,11 @@ export function createApp({
         const wasSaved = new Set(data.videos.filter(v => v.saved).map(v => v.id));
         const wasWatched = new Set(data.videos.filter(v => v.watched).map(v => v.id));
         const known = new Map(data.videos.map(v => [v.id, v]));
+        const onRoster = new Set(data.channels.map(c => c.id));
 
         for (const record of list(body.saved)) {
           const clean = normalise({ videos: [record] }).videos[0];
-          if (!clean) continue;
+          if (!clean || !onRoster.has(clean.ch)) continue;
           const video = known.get(clean.id);
           if (video) { video.saved = true; continue; }
           data.videos.push(Object.assign(clean, { saved: true }));
@@ -485,14 +497,15 @@ export function createApp({
         return;
       }
 
-      // Removing a channel leaves its videos in All, where they are labelled as coming from a
-      // channel that is no longer on the roster rather than losing their name to nothing.
+      // Removing a channel takes its videos with it: nothing from a channel that is no longer on
+      // the roster is left to show, saved or not.
       if (route === '/api/channels/remove' && req.method === 'POST') {
         const body = await readJson(req);
         const { data } = current();
         const channel = data.channels.find(c => c.id === body.id);
         if (!channel) { json(res, 404, { error: 'No such channel in the roster.' }); return; }
         data.channels = data.channels.filter(c => c.id !== body.id);
+        pruneVideos(data);
         pruneNotes(data);
         saveStore(dataDir, data);
         json(res, 200, { data });
@@ -667,6 +680,7 @@ export function createApp({
           return;
         }
         const data = info.data;
+        pruneVideos(data);
         data.meta.lastChecked = '';
         saveStore(dataDir, data);
         json(res, 200, { data, restoredFrom: info.name });
@@ -704,6 +718,7 @@ export function createApp({
         const read = readBackup(typeof body.text === 'string' ? body.text : '');
         if (!read.ok) { json(res, 400, { error: read.error }); return; }
         const data = read.data;
+        pruneVideos(data);
         data.meta.lastChecked = '';
         saveStore(dataDir, data);
         json(res, 200, { data, exportedAt: read.exportedAt });

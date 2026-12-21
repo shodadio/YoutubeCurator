@@ -52,7 +52,11 @@ async function api(path, { method = 'GET', body } = {}) {
   } catch { throw new Error(NOT_ANSWERING); }
   let payload = {};
   try { payload = await res.json(); } catch { /* an empty body is fine */ }
-  if (!res.ok) throw new Error(payload.error || 'The server answered ' + res.status + '.');
+  if (!res.ok) {
+    const error = new Error(payload.error || 'The server answered ' + res.status + '.');
+    error.status = res.status;
+    throw error;
+  }
   return payload;
 }
 
@@ -153,9 +157,8 @@ function thumbStyle(channelId) {
 }
 
 // One row per channel on the roster: the newest video it posted, or nothing when the store has
-// none for it. A channel taken off the roster keeps its videos in All, labelled as coming from a
-// removed channel; New counts only channels it can still check, so a removed channel's newest
-// video cannot add a row and push the count past the channels it is counted out of.
+// none for it. The store only keeps videos of channels on the roster, so a removed feed leaves no
+// row and no count behind.
 function newestPerChannel() {
   const onRoster = new Set(state.data.channels.map(c => c.id));
   const newest = new Map();
@@ -195,9 +198,7 @@ const BOOKMARK = '<path d="M7 4.5h10a1 1 0 0 1 1 1v15L12 16.5l-6 4v-15a1 1 0 0 1
 
 function cardHTML(video) {
   const channel = chanOf(video.ch);
-  // A channel taken off the roster keeps its videos: they say where they came from rather than
-  // sitting there with no name at all.
-  const name = channel ? channel.name : 'Removed channel';
+  const name = channel ? channel.name : video.ch;
 
   if (state.open === video.id) {
     return '<article class="row is-open" data-card="' + esc(video.id) + '">' +
@@ -489,6 +490,7 @@ function visibleVideos() {
   const needle = searchNeedle();
   const list = state.data.videos.filter(video => {
     if (video.id === state.open) return true;
+    if (!chanOf(video.ch)) return false;
     if (settings.hideWatched && video.watched) return false;
     if (state.ch && video.ch !== state.ch) return false;
     return !needle || matchesText(video, needle);
@@ -500,7 +502,7 @@ function visibleVideos() {
 // not mean scrolling All until it turns up.
 function continueVideos(limit = 4) {
   return state.data.videos
-    .filter(video => (video.resume || 0) > 0 && !video.watched && video.id !== state.open)
+    .filter(video => (video.resume || 0) > 0 && !video.watched && chanOf(video.ch) && video.id !== state.open)
     .sort((a, b) => Date.parse(b.published) - Date.parse(a.published))
     .slice(0, limit);
 }
@@ -579,11 +581,11 @@ function screenAll() {
 function savedVideos() {
   const needle = searchNeedle();
   return state.data.videos.filter(video =>
-    video.saved === true && (!needle || matchesText(video, needle)));
+    video.saved === true && chanOf(video.ch) && (!needle || matchesText(video, needle)));
 }
 
 function screenSaved() {
-  const kept = state.data.videos.filter(video => video.saved === true);
+  const kept = state.data.videos.filter(video => video.saved === true && chanOf(video.ch));
   const saved = savedVideos();
   const head = '<div class="lede"><h1>Saved</h1>' +
     '<span class="tally">' + saved.length + ' kept</span></div>';
@@ -616,6 +618,7 @@ function channelCounts() {
   const counts = new Map();
   let total = 0;
   for (const video of state.data.videos) {
+    if (!chanOf(video.ch)) continue;
     if (hide && video.watched) continue;
     counts.set(video.ch, (counts.get(video.ch) || 0) + 1);
     total += 1;
@@ -638,20 +641,6 @@ function channelSheet() {
       '<span class="sheetrow-c">' + (counts.get(c.id) || 0) + '</span>' +
     '</button>').join('');
 
-  // Videos from channels that left the roster keep a way to be filtered: without it they would be
-  // the only rows in All that no pick in this list can reach.
-  const known = new Set(channels.map(c => c.id));
-  const gone = new Map();
-  for (const video of state.data.videos) {
-    if (known.has(video.ch)) continue;
-    if (state.data.settings.hideWatched && video.watched) continue;
-    gone.set(video.ch, (gone.get(video.ch) || 0) + 1);
-  }
-  const orphanRows = Array.from(gone).map(([id, count]) =>
-    '<button class="sheetrow' + (state.ch === id ? ' is-on' : '') + '" data-ch="' + esc(id) + '">' +
-      '<span class="sheetrow-n">Removed channel \u00b7 ' + esc(id.slice(-6)) + '</span>' +
-      '<span class="sheetrow-c">' + count + '</span></button>').join('');
-
   // No grab bar and no aria-modal: the sheet does not drag and has no focus trap, so it claims neither.
   return '<div class="sheet-scrim" data-sheet-close="1"></div>' +
     '<div class="sheet" role="dialog" aria-label="Channels">' +
@@ -663,8 +652,8 @@ function channelSheet() {
       '<div class="sheetlist">' +
         '<button class="sheetrow' + (state.ch === null ? ' is-on' : '') + '" data-ch="">' +
           '<span class="sheetrow-n">All channels</span><span class="sheetrow-c">' + total + '</span></button>' +
-        rows + orphanRows +
-        (matching.length || gone.size ? '' : '<p class="sheet-empty">No channel matches \u201c' + esc(q) + '\u201d.</p>') +
+        rows +
+        (matching.length ? '' : '<p class="sheet-empty">No channel matches \u201c' + esc(q) + '\u201d.</p>') +
       '</div>' +
     '</div>';
 }
@@ -713,7 +702,7 @@ function missedList() {
 }
 
 // One row per channel, with the two things worth doing to one: put it to sleep for a week, or take
-// it off the roster (its videos stay in All, labelled as coming from a removed channel).
+// it off the roster, which takes its videos with it.
 function channelRows(list = state.data.channels) {
   const now = Date.now();
   return list.map(channel => {
@@ -837,9 +826,9 @@ function screenSettings() {
     '</section>' +
 
     '<section class="section" id="set-roster"><h2>Roster</h2>' +
-      '<p class="hint">Order is alphabetical. Import replaces the roster; videos already stored are kept. ' +
-        'Removing a channel keeps its videos in All, labelled as coming from a removed channel, and ' +
-        'it stays subscribed on YouTube. Snoozing keeps it out of checks for a week.</p>' +
+      '<p class="hint">Order is alphabetical. Import replaces the roster; videos from channels no longer ' +
+        'listed go with it. Removing a channel also takes its videos, saved or not, and it stays ' +
+        'subscribed on YouTube. Snoozing keeps it out of checks for a week.</p>' +
       '<div class="actions"><button class="btn" data-import="1">Import</button>' +
         '<input class="file" id="roster-file" type="file" accept=".csv,.opml,text/csv,text/plain,text/xml" /></div>' +
       '<div class="tools"><input class="search" id="channel-add" type="text" ' +
@@ -1122,6 +1111,20 @@ async function undoWatched(marks) {
   } catch (error) { toast(error.message); }
 }
 
+// A video another tab or a removed feed has taken away is not an error on this screen: read the
+// library as it is now, close the player if its video is gone, and show no error toast.
+async function resync() {
+  try {
+    const res = await api('/api/state');
+    state.data = res.data;
+    if (state.open && !state.data.videos.some(v => v.id === state.open)) {
+      state.open = null;
+    }
+    render();
+    updateChrome();
+  } catch { /* the library was already asked for; nothing more to say */ }
+}
+
 // ---------- actions ----------
 // The video that just ended is watched as auto-roll moves past it, so New and its count keep up.
 // This one does not render on its own: the caller is about to open the next card anyway.
@@ -1129,7 +1132,10 @@ async function markFinished(id) {
   try {
     const res = await api('/api/watched', { method: 'POST', body: { id, watched: true } });
     state.data = res.data;
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (error.status === 404) { await resync(); return; }
+    toast(error.message);
+  }
 }
 
 async function saveWatched(id, watched) {
@@ -1141,7 +1147,10 @@ async function saveWatched(id, watched) {
     else render();
     updateChrome();
     toast(watched ? 'Marked watched' : 'Marked unwatched');
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (error.status === 404) { await resync(); return; }
+    toast(error.message);
+  }
 }
 
 async function markSaved(id, saved) {
@@ -1154,23 +1163,29 @@ async function markSaved(id, saved) {
       renderDock();
     } else render();
     toast(saved ? 'Saved \u00b7 it is in the Saved screen' : 'Removed from saved');
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (error.status === 404) { await resync(); return; }
+    toast(error.message);
+  }
 }
 
 // Removing from the roster is the one press here that cannot be taken back, so it says what it
-// did and where the rest of it lives: the channel leaves the roster and every later check, its
-// videos stay in All under "Removed channel", and the note offers YouTube's own page for it in a
-// new tab. The note never says the subscription itself ended: this app never touches the
-// account, so a channel removed here is still subscribed on youtube.com.
+// did and where the rest of it lives: the channel and its videos leave the roster and every later
+// check, and the note offers YouTube's own page for it in a new tab. The note never says the
+// subscription itself ended: this app never touches the account, so a channel removed here is still
+// subscribed on youtube.com.
 async function unsubscribeChannel(id) {
   const channel = chanOf(id);
   if (!channel || unsubscribing.has(id)) return; // a channel that already left has nothing left to leave
+  const openVideo = state.open ? state.data.videos.find(v => v.id === state.open) : null;
   unsubscribing.add(id);
   try {
     const res = await api('/api/channels/remove', { method: 'POST', body: { id } });
     state.data = res.data;
     // The channel picker and a card under it would point at nothing.
     if (state.ch === id) state.ch = null;
+    // A player on one of its videos closes with it: its marks have nothing left to land on.
+    if (openVideo && openVideo.ch === id) state.open = null;
     render();
     toast('Removed from your roster \u00b7 ' + channel.name, {
       label: 'Open on YouTube',
