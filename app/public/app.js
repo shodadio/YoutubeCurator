@@ -199,14 +199,6 @@ const BOOKMARK = '<path d="M7 4.5h10a1 1 0 0 1 1 1v15L12 16.5l-6 4v-15a1 1 0 0 1
 function cardHTML(video) {
   const channel = chanOf(video.ch);
   const name = channel ? channel.name : video.ch;
-
-  if (state.open === video.id) {
-    return '<article class="row is-open" data-card="' + esc(video.id) + '">' +
-      '<span class="sr-only">Playing ' + esc(video.title) + '</span>' +
-      '<div class="slot"></div>' +
-    '</article>';
-  }
-
   const saved = video.saved === true;
   // A save is a mark on this video, so it keeps a mark of its own on the foot of the panel.
   // Removing from the roster is not one of the marks: it takes a whole channel off the roster
@@ -308,15 +300,14 @@ function menuHTML() {
     '</div>';
 }
 
-// Auto-roll, a fresh open and the dock all bring a card into view. Its top goes just under the
-// header, so the whole window is left for a player that grows as its segments arrive.
-function scrollToCard(id) {
-  if (!id) return;
-  const card = document.querySelector('[data-card="' + id + '"]');
-  if (!card) return;
+// Auto-roll, a fresh open and the dock all bring the player into view. Its top goes just under
+// the header, so the whole window is left for a player that grows as its segments arrive.
+function scrollToPlayer() {
+  const player = $('#player');
+  if (!player || player.hidden) return;
   const head = $('.masthead').getBoundingClientRect().height;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const top = window.scrollY + card.getBoundingClientRect().top - head - 16;
+  const top = window.scrollY + player.getBoundingClientRect().top - head - 16;
   window.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
 }
 
@@ -974,7 +965,7 @@ function render() {
   const search = $('#search');
   if (search && document.activeElement !== search) search.value = state.q;
 
-  mountSlot();
+  syncPlayer();
   renderDock();
   paintMenu();
   placeToast();
@@ -1001,58 +992,52 @@ function paintProgress() {
   if (label) label.textContent = progressLine(done, total);
 }
 
-function mountSlot() {
-  if (state.player) { state.player.destroy(); state.player = null; }
-  const slot = $('.slot');
-  if (!slot) return;
-  const video = state.data.videos.find(v => v.id === state.open);
-  if (!video) return;
-  // beginPlay is only true when auto-roll just moved us here: the reader already clicked, so the
-  // next one starts on its own instead of waiting for a second press.
+// The player is built once and stays for the session. syncPlayer gives it the open video, or
+// closes it when there is none; no screen redraw tears it down.
+function syncPlayer() {
+  if (!state.player) return;
+  const video = state.open ? state.data.videos.find(v => v.id === state.open) : null;
+  if (!video) { state.player.close(); return; }
   const beginPlay = state.playNext;
   state.playNext = false;
-  state.player = createPlayer({
-    el: slot,
-    video,
-    settings: state.data.settings,
-    ytdlp: state.meta.ytdlp,
+  state.player.open(video, {
     beginPlay,
     startAt: video.resume || 0,
-    onPosition: seconds => saveResume(video.id, seconds),
-    onWatched: watched => saveWatched(video.id, watched),
-    onNotice: toast,
-    onSwitchSource: source => saveSettings({ player: source }),
-    onFinished: async () => {
-      const ids = queueIds();
-      const nextId = rollTarget({
-        queueIds: ids,
-        libraryIds: state.data.videos.map(v => v.id),
-        watchedIds: state.data.videos.filter(v => v.watched).map(v => v.id),
-        id: video.id,
-        autoRoll: state.data.settings.autoRoll
-      });
-      // Nothing unwatched left anywhere: mark it and leave the player on the end frame.
-      if (!nextId) { await saveWatched(video.id, true); return; }
-      const next = state.data.videos.find(v => v.id === nextId);
-      // Mark first, then open the next card: one render instead of two, so the player that is
-      // about to start is not torn down and rebuilt underneath itself.
-      await markFinished(video.id);
-      if (state.open !== video.id) return; // closed or moved on while the mark was in flight
-      // The roll has left the cards on this screen (New has one per channel), so open the rest
-      // in All, where the next row is written: a video with no row has nothing to
-      // play in. A filter that just ran out would hide it, so the whole list comes back.
-      const switched = !ids.includes(nextId);
-      if (switched) { state.tab = 'all'; state.q = ''; state.ch = null; }
-      state.playNext = true;
-      state.open = nextId;
-      markBack();
-      render();
-      scrollToCard(nextId);
-      // The list changed on its own, so say why: a silent jump to another screen reads as a bug.
-      if (switched) toast('Auto-roll \u00b7 continuing in All');
-      else if (next) toast('Auto-roll \u00b7 ' + next.title);
-    }
+    settings: state.data.settings,
+    ytdlp: state.meta.ytdlp
   });
+}
+
+// The video that just ended is watched as auto-roll moves past it. The player only reports the
+// end; this owns the list and the choice of what comes next.
+async function finishedVideo(id) {
+  const ids = queueIds();
+  const nextId = rollTarget({
+    queueIds: ids,
+    libraryIds: state.data.videos.map(v => v.id),
+    watchedIds: state.data.videos.filter(v => v.watched).map(v => v.id),
+    id,
+    autoRoll: state.data.settings.autoRoll
+  });
+  // Nothing unwatched left anywhere: mark it and leave the player on the end frame.
+  if (!nextId) { await saveWatched(id, true); return; }
+  const next = state.data.videos.find(v => v.id === nextId);
+  // Mark first, then open the next video: one render instead of two, and the same player
+  // takes the next video with the permission the reader already gave it.
+  await markFinished(id);
+  if (state.open !== id) return; // closed or moved on while the mark was in flight
+  // The roll has left the cards on this screen (New has one per channel), so open the rest
+  // in All, where the next row is written: a filter that just ran out would hide it.
+  const switched = !ids.includes(nextId);
+  if (switched) { state.tab = 'all'; state.q = ''; state.ch = null; }
+  state.playNext = true;
+  state.open = nextId;
+  markBack();
+  render();
+  scrollToPlayer();
+  // The list changed on its own, so say why: a silent jump to another screen reads as a bug.
+  if (switched) toast('Auto-roll \u00b7 continuing in All');
+  else if (next) toast('Auto-roll \u00b7 ' + next.title);
 }
 
 let toastTimer = null;
@@ -1370,12 +1355,12 @@ document.addEventListener('click', event => {
     state.open = state.open === id ? null : id;
     if (state.open) markBack();
     render();
-    if (state.open) scrollToCard(state.open);
+    if (state.open) scrollToPlayer();
     return;
   }
 
   const showPlaying = event.target.closest('[data-dock-show]');
-  if (showPlaying) { scrollToCard(state.open); return; }
+  if (showPlaying) { scrollToPlayer(); return; }
 
   const closePlayer = event.target.closest('[data-close-player]');
   if (closePlayer) { state.open = null; render(); return; }
@@ -1691,6 +1676,14 @@ document.addEventListener('keydown', event => {
     const res = await api('/api/state');
     state.data = res.data;
     state.meta = res.meta;
+    state.player = createPlayer({
+      el: $('#player'),
+      onPosition: (id, seconds) => saveResume(id, seconds),
+      onWatched: (id, watched) => saveWatched(id, watched),
+      onNotice: toast,
+      onSwitchSource: source => saveSettings({ player: source }),
+      onFinished: id => finishedVideo(id)
+    });
     // A library read from its old name, or a file set aside, is said out loud as well as kept in
     // Settings: nobody should have to go looking for why the library is not what they left.
     if (res.meta.storeError) { state.error = res.meta.storeError; toast(res.meta.storeError); }
