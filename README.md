@@ -55,8 +55,9 @@ copy is the only thing that comes back, and Settings → Your data → Export is
   offers **Undo** while its note is up.
 - **All** — everything known, in chronological order, one panel per video: the picture across
   the width, the title under it, and one line below with the channel, the age, a bookmark and a
-  *More* menu. Tapping a panel plays it in that panel's place, and a bar above the tabs brings
-  you back to whatever is playing. Search filters titles and channels; two switches narrow it to
+  *More* menu. One 16:9 player sits at the top of the screen; tapping a panel opens that video
+  there, and the player stays while the list scrolls under it. A bar above the tabs brings you
+  back to whatever is playing. Search filters titles and channels; two switches narrow it to
   *Unwatched only* or put *Oldest first*; one *All channels* button opens a searchable list of the
   roster. The list arrives a screenful at a time, so a library of a few thousand videos is not
   drawn in one go. In a window at least 900px wide the list is two cards across, and a day
@@ -119,6 +120,11 @@ to the app where you left off. The bar above the tabs carries Save, the *More* m
 both marks stay reachable once the playing card has scrolled away.
 
 ## The three players
+
+One player belongs to the whole session: its box stays at the top of the page and the video
+changes inside it, so opening another card or the auto-roll's next video reuses the same iframe
+and keeps the browser's permission to play with sound. The YouTube player is built on the first
+YouTube video opened and reused after that; Piped and local reuse one plain video element.
 
 - **YouTube** — the private embed. It plays ads.
 - **Piped** — a public instance resolves the stream, so there is no ad-bearing player. Public

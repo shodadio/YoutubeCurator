@@ -118,6 +118,8 @@ button{touch-action:manipulation}
 .set:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
 
 /* ---- the page ---- */
+#player{max-width:var(--col);margin:0 auto;padding:20px var(--pad) 0}
+#player[hidden]{display:none}
 #view{max-width:var(--col);margin:0 auto;padding:28px var(--pad) calc(128px + env(safe-area-inset-bottom))}
 
 .lede{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
@@ -189,7 +191,6 @@ button{touch-action:manipulation}
 .row-save:hover,.row-more:hover{color:var(--ink)}
 .row-save[aria-pressed="true"]{color:var(--amber)}
 .row.is-seen .row-title{color:var(--ink3)}
-.row.is-open{padding:0 0 4px}
 
 .day{display:flex;align-items:center;gap:12px}
 .day span{
@@ -228,7 +229,10 @@ button{touch-action:manipulation}
 }
 .frame .note{font-size:13px;line-height:1.55;max-width:32em;color:var(--ink2)}
 .frame .btn{border-color:var(--line2);color:var(--ink)}
-.yt-host,.video,.yt-host iframe{width:100%;height:100%;border:0;display:block}
+.yt-box,.yt-host,.video,.yt-box iframe,.yt-host iframe{width:100%;height:100%;border:0;display:block}
+.yt-box[hidden],.yt-host[hidden],.video[hidden]{display:none}
+.frame.media [hidden],.frame[hidden]{display:none}
+.frame.stage-note{z-index:1}
 
 .actions{display:flex;gap:12px 8px;flex-wrap:wrap;align-items:center;margin-top:14px}
 .player-acts{margin-left:auto}

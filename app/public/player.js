@@ -1,5 +1,10 @@
 // The player: three sources, and SponsorBlock's skip made visible.
 //
+// One player belongs to the whole session. Its box stays in the page, and the video changes
+// inside it: a YouTube iframe is built once and loaded again, and a plain video keeps its
+// element and takes a new stream. Rebuilding the iframe for every card is what loses the
+// browser's permission to play the next one with sound.
+//
 // YouTube: the official player API on the private (nocookie) host, because an embed only
 // reports its playhead through that API and a skip needs a playhead.
 // Piped: a chain of public instances; the first that returns a stream wins, and every answer
@@ -125,8 +130,7 @@ function askInstance(host, id) {
   });
 }
 
-export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, startAt = 0,
-  onWatched, onNotice, onSwitchSource, onFinished, onPosition }) {
+export function createPlayer({ el, onWatched, onNotice, onSwitchSource, onFinished, onPosition }) {
   const state = {
     segments: [],
     segState: 'loading',
@@ -138,64 +142,83 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
     attempts: []
   };
   let destroyed = false;
-  let mutedTried = false;
-  let startedOnce = false;
+  let isOpen = false;
+  let current = null;
+  let settings = {};
+  let ytdlp = false;
+  let seq = 0;
   let yt = null;
+  let ytReady = false;
+  let ytVideoLoaded = '';
+  let ytPending = null;
   let ytTimer = null;
   let fallbackTimer = null;
+  let fallbackNoticed = false;
+  let mutedTried = false;
+  let startedOnce = false;
   let rolled = false;
-  // Where the playhead is, kept so pausing or closing can hand it back to the library. A few
-  // seconds in is not worth a bookmark, so anything shorter than that starts at the beginning.
-  let lastTime = startAt >= RESUME_MIN ? Math.round(startAt) : 0;
+  let lastTime = 0;
+  let reachedResume = false;
 
   el.innerHTML =
-    '<div class="stage"></div>' +
+    '<div class="stage">' +
+      '<div class="frame media">' +
+        '<div class="yt-box"><div class="yt-host"></div></div>' +
+        '<video class="video" controls playsinline hidden></video>' +
+      '</div>' +
+      '<div class="frame stage-note" hidden></div>' +
+    '</div>' +
     '<div class="strip"></div>' +
-    '<p class="datanote sponsor-note"></p>' +
+    '<p class="datanote sponsor-note" hidden></p>' +
     '<div class="chain"></div>' +
     '<div class="actions">' +
-      '<button class="btn primary" data-act="watch">' + (video.watched ? 'Mark unwatched' : 'Mark watched') + '</button>' +
+      '<button class="btn primary" data-act="watch">Mark watched</button>' +
       // The panel's own marks, on the side a card keeps them: Save and the More menu stay in
       // reach while the video plays. Open on YouTube sits in the More menu with the channel
       // removal, and opens a new window so closing it returns here where you left off.
       '<span class="row-acts player-acts">' +
-        '<button class="row-save" data-save="' + esc(video.id) + '" aria-pressed="' + (video.saved === true) + '" ' +
-          'aria-label="' + (video.saved === true ? 'Remove from saved' : 'Save this video') + '">' +
-          '<svg viewBox="0 0 24 24" fill="' + (video.saved === true ? 'currentColor' : 'none') + '" stroke="currentColor" ' +
+        '<button class="row-save" data-save="" aria-pressed="false" aria-label="Save this video">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
             'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
             '<path d="M7 4.5h10a1 1 0 0 1 1 1v15L12 16.5l-6 4v-15a1 1 0 0 1 1-1z"/>' +
           '</svg>' +
         '</button>' +
-        '<button class="row-more" data-more="' + esc(video.id) + '" aria-haspopup="menu" aria-expanded="false" ' +
-          'aria-label="More for ' + esc(video.title) + '">' +
+        '<button class="row-more" data-more="" aria-haspopup="menu" aria-expanded="false" aria-label="More">' +
           '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
             '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>' +
           '</svg>' +
         '</button>' +
       '</span>' +
     '</div>' +
-    (lastTime ? '<p class="datanote resume-note">Continuing from ' + fmtTime(lastTime) +
-      ' <button class="tlink" data-act="restart">Start over</button></p>' : '');
+    '<p class="datanote resume-note" hidden></p>';
 
   const stage = el.querySelector('.stage');
+  const ytBox = el.querySelector('.yt-box');
+  const videoEl = stage.querySelector('video');
+  const stageNote = el.querySelector('.stage-note');
   const strip = el.querySelector('.strip');
   const note = el.querySelector('.sponsor-note');
   const chain = el.querySelector('.chain');
   const resumeNote = el.querySelector('.resume-note');
+  const watchButton = el.querySelector('[data-act="watch"]');
+  const saveButton = el.querySelector('[data-save]');
+  const moreButton = el.querySelector('[data-more]');
 
   // ---- the playhead ----
   // The library is told where this stopped, not every second: pausing, finishing and closing are
   // the three moments it matters, and each one is a single small request.
   function report() {
-    if (!onPosition) return;
-    try { onPosition(lastTime); } catch { /* a bookmark that cannot be sent is not a failure */ }
+    if (!onPosition || !current) return;
+    try { onPosition(current.id, lastTime); } catch { /* a bookmark that cannot be sent is not a failure */ }
   }
 
   // True only when something actually took the jump, so a player that cannot seek can say so
   // instead of leaving a button that does nothing.
   function seekTo(seconds) {
-    const media = stage.querySelector('video');
-    if (media && typeof media.currentTime === 'number') { media.currentTime = seconds; return true; }
+    if (videoEl && !videoEl.hidden && typeof videoEl.currentTime === 'number') {
+      videoEl.currentTime = seconds;
+      return true;
+    }
     if (yt && typeof yt.seekTo === 'function') {
       try { yt.seekTo(seconds, true); return true; } catch { return false; }
     }
@@ -205,18 +228,50 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
   // A bookmark in the last seconds of a video is the same as finishing it.
   const canResume = duration => lastTime > 0 && (!duration || lastTime < duration - RESUME_END);
 
+  function paintResume() {
+    if (!resumeNote) return;
+    if (lastTime > 0) {
+      resumeNote.innerHTML = 'Continuing from ' + fmtTime(lastTime) +
+        ' <button class="tlink" data-act="restart">Start over</button>';
+      resumeNote.hidden = false;
+    } else {
+      resumeNote.innerHTML = '';
+      resumeNote.hidden = true;
+    }
+  }
+
   function dropResume() {
     lastTime = 0;
-    if (resumeNote) resumeNote.remove();
+    paintResume();
   }
 
   // The note goes away only once the playhead has been past the bookmark and come back to the
   // opening seconds. A player that reports zero while it is still seeking must not erase the
   // bookmark it was about to honour.
-  let reachedResume = false;
   function notePlayed() {
     if (lastTime >= RESUME_MIN) { reachedResume = true; return; }
-    if (resumeNote && reachedResume) dropResume();
+    if (reachedResume) dropResume();
+  }
+
+  function paintActions() {
+    if (!current) return;
+    watchButton.textContent = current.watched ? 'Mark unwatched' : 'Mark watched';
+    const saved = current.saved === true;
+    saveButton.dataset.save = current.id;
+    saveButton.setAttribute('aria-pressed', String(saved));
+    saveButton.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save this video');
+    const icon = saveButton.querySelector('svg');
+    if (icon) icon.setAttribute('fill', saved ? 'currentColor' : 'none');
+    moreButton.dataset.more = current.id;
+    moreButton.setAttribute('aria-label', 'More for ' + current.title);
+  }
+
+  function paintChrome() {
+    if (!current) { el.hidden = true; return; }
+    el.hidden = !isOpen;
+    paintActions();
+    paintResume();
+    paintNote();
   }
 
   // ---------- sponsorblock ----------
@@ -227,6 +282,7 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
   }
 
   function sponsorText() {
+    if (!current) return '';
     if (state.segState === 'loading') return 'SponsorBlock: looking up segments\u2026';
     if (state.segState === 'error') return 'SponsorBlock: could not be reached, so nothing will be skipped.';
     if (!state.segments.length) return '';
@@ -333,84 +389,101 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
     const segment = state.segments[Number(button.dataset.jump)];
     if (!segment) return;
     const target = Math.max(0, segment.start + 0.6);
-    const media = stage.querySelector('video');
-    if (media && typeof media.currentTime === 'number') { media.currentTime = target; onNotice('Jumped into the sponsor read'); return; }
-    if (yt && typeof yt.seekTo === 'function') { yt.seekTo(target, true); onNotice('Jumped into the sponsor read'); return; }
-    onNotice('The player is not ready yet \u2014 start it, then jump.');
+    if (seekTo(target)) onNotice('Jumped into the sponsor read');
+    else onNotice('The player is not ready yet \u2014 start it, then jump.');
   });
 
-  fetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + encodeURIComponent(video.id))
-    .then(res => (res.status === 404 ? [] : res.json()))
-    .then(list => {
-      if (destroyed) return;
-      state.segments = (Array.isArray(list) ? list : []).map(s => ({ start: s.segment[0], end: s.segment[1], category: s.category }));
-      state.segState = state.segments.length ? 'ready' : 'none';
-      paintStrip();
-      paintNote();
-    })
-    .catch(() => {
-      if (destroyed) return;
-      state.segState = 'error';
-      paintNote();
-    });
+  function loadSponsor(id, my) {
+    state.segments = [];
+    state.segState = 'loading';
+    state.skipped = 0;
+    state.skippedSegs = [];
+    state.seek = null;
+    state.seekStuck = null;
+    paintStrip();
+    paintNote();
+    fetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + encodeURIComponent(id))
+      .then(res => (res.status === 404 ? [] : res.json()))
+      .then(list => {
+        if (destroyed || !isOpen || my !== seq || !current || current.id !== id) return;
+        state.segments = (Array.isArray(list) ? list : []).map(s => ({ start: s.segment[0], end: s.segment[1], category: s.category }));
+        state.segState = state.segments.length ? 'ready' : 'none';
+        paintStrip();
+        paintNote();
+      })
+      .catch(() => {
+        if (destroyed || !isOpen || my !== seq || !current || current.id !== id) return;
+        state.segState = 'error';
+        paintNote();
+      });
+  }
 
   // ---------- auto-roll ----------
   // A video ended. The player reports that and nothing more: the caller knows the list and the
-  // setting, so it decides whether the next card opens. Only once per player.
+  // setting, so it decides whether the next card opens. Only once per video.
   function rollOn() {
     if (rolled) return;
     rolled = true;
-    // Step out of the player's own callback before it is torn down or re-rendered.
-    setTimeout(() => { if (!destroyed) onFinished(); }, 0);
+    // Step out of the player's own callback before the next one is opened and drawn.
+    setTimeout(() => { if (!destroyed && isOpen && current) onFinished(current.id); }, 0);
   }
 
   // ---------- stage ----------
+  function showStageNote(html) {
+    stageNote.innerHTML = html;
+    stageNote.hidden = !html;
+  }
+
+  function hideStageNote() {
+    stageNote.innerHTML = '';
+    stageNote.hidden = true;
+  }
+
   function showError(message, withRetry) {
-    stage.innerHTML = '<div class="frame"><span class="glyph">!</span><span class="note">' + esc(message) + '</span>' +
+    showStageNote('<span class="glyph">!</span><span class="note">' + esc(message) + '</span>' +
       (withRetry ? '<button class="btn" data-act="retry">Ask again</button>' : '') +
-      '<button class="btn" data-act="use-youtube">Use the YouTube source</button></div>';
+      '<button class="btn" data-act="use-youtube">Use the YouTube source</button>');
   }
 
   // ---------- starting the roll ----------
   // A browser may refuse to start a video with sound when it was not opened by a click. Muted
-  // playback is always allowed, so the next card in the roll is retried with the sound off and
-  // the reader is told, instead of the roll stopping on a paused frame.
+  // playback is always allowed, so the first start of a source is retried with the sound off and
+  // the reader is told, instead of the roll stopping on a paused frame. On the one YouTube player
+  // the permission from the reader's play is kept, so the note becomes rare.
   const MUTED_NOTE = 'The browser blocked the sound, so this one starts muted \u2014 turn it up in the player.';
 
   function playingNow() {
-    if (yt && typeof yt.getPlayerState === 'function') {
+    if (yt && !ytBox.hidden && typeof yt.getPlayerState === 'function') {
       try {
         // Buffering is not playing: a refused start can sit at that state forever, and counting
         // it as playing is what leaves the roll waiting for a press.
-        const state = yt.getPlayerState();
-        return state === 1;
+        const now = yt.getPlayerState();
+        return now === 1;
       } catch { return false; }
     }
-    const media = stage.querySelector('video');
-    return Boolean(media) && !media.paused && !media.ended;
+    return Boolean(videoEl) && !videoEl.hidden && !videoEl.paused && !videoEl.ended;
   }
 
   function mutedStart() {
     if (destroyed || mutedTried || startedOnce) return;
     mutedTried = true;
-    if (yt && typeof yt.mute === 'function') {
+    if (yt && !ytBox.hidden && typeof yt.mute === 'function') {
       try { yt.mute(); yt.playVideo(); } catch { /* nothing left to try */ }
       onNotice(MUTED_NOTE);
       return;
     }
-    const media = stage.querySelector('video');
-    if (!media) return;
-    media.muted = true;
+    if (!videoEl || videoEl.hidden) return;
+    videoEl.muted = true;
     onNotice(MUTED_NOTE);
-    const again = media.play();
+    const again = videoEl.play();
     if (again && typeof again.catch === 'function') again.catch(() => { /* the reader can press play */ });
   }
 
-  // Only a card the roll opened by itself is checked. If it has never played a moment later,
+  // Only a video the roll opened by itself is checked. If it has never played a moment later,
   // the start was refused rather than slow — and a video the reader paused in that moment is
   // left alone, because it has played.
   function checkStart() {
-    setTimeout(() => { if (!destroyed && !startedOnce && !playingNow()) mutedStart(); }, 1500);
+    setTimeout(() => { if (!destroyed && isOpen && !startedOnce && !playingNow()) mutedStart(); }, 1500);
   }
 
   function startTick() {
@@ -431,39 +504,71 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
     if (ytTimer) { clearInterval(ytTimer); ytTimer = null; }
   }
 
-  function mountYouTube() {
-    stage.innerHTML = '<div class="frame media"><div class="yt-host"></div></div>';
-    const host = stage.querySelector('.yt-host');
+  function readYouTubeDuration() {
+    if (!yt || typeof yt.getDuration !== 'function') return;
+    try {
+      const reported = yt.getDuration();
+      if (typeof reported === 'number' && Number.isFinite(reported) && reported > 0) {
+        state.liveDur = reported;
+        paintStrip();
+      }
+    } catch { /* the player is not ready */ }
+  }
+
+  // Load the current video into the one YouTube player. A manual open waits for the reader's
+  // play; the roll's next video starts on its own, with the permission already given.
+  function loadYouTubeVideo(beginPlay, startAt) {
+    if (!yt || !ytReady || !current) return;
+    const from = lastTime > 0 ? lastTime : (startAt >= RESUME_MIN ? Math.round(startAt) : 0);
+    ytVideoLoaded = current.id;
+    if (beginPlay) {
+      try { yt.loadVideoById(current.id, from || undefined); } catch { /* nothing left to try */ }
+      checkStart();
+    } else {
+      try { yt.cueVideoById(current.id, from || undefined); } catch { /* nothing left to try */ }
+    }
+  }
+
+  function mountYouTube(my, beginPlay, startAt) {
+    if (!current) return;
+    if (yt) {
+      ytPending = { beginPlay, startAt };
+      if (ytReady) loadYouTubeVideo(beginPlay, startAt);
+      return;
+    }
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+    ytBox.innerHTML = '<div class="yt-host"></div>';
+    const host = ytBox.querySelector('.yt-host');
+    ytPending = { beginPlay, startAt };
     loadYouTubeApi().then(() => {
-      if (destroyed) return;
+      if (destroyed || !isOpen || my !== seq || !current || yt) return;
+      ytVideoLoaded = current.id;
+      ytReady = false;
       yt = new YT.Player(host, {
         host: 'https://www.youtube-nocookie.com',
-        videoId: video.id,
+        videoId: ytVideoLoaded,
         // autoplay only when the roll just moved here, and it is the only start asked for:
         // YouTube starts the player itself, so a play call here as well would say the same
         // thing twice.
         playerVars: { rel: 0, playsinline: 1, autoplay: beginPlay ? 1 : 0 },
         events: {
           onReady: () => {
-            if (fallbackTimer) clearTimeout(fallbackTimer);
-            const reported = typeof yt.getDuration === 'function' ? yt.getDuration() : 0;
-            if (typeof reported === 'number' && Number.isFinite(reported) && reported > 0) {
-              state.liveDur = reported;
-              paintStrip();
-            }
+            if (destroyed || !isOpen) return;
+            ytReady = true;
+            if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+            readYouTubeDuration();
             startTick();
-            if (canResume(reported)) seekTo(lastTime);
-            else dropResume();
-            // Nothing to press here: the player was already asked to autoplay when it was
-            // built. Only a refusal needs an answer, and that is the muted retry below.
-            if (beginPlay) checkStart();
+            const pending = ytPending || { beginPlay: false, startAt: lastTime };
+            ytPending = null;
+            loadYouTubeVideo(pending.beginPlay, pending.startAt);
           },
           onStateChange: event => {
+            if (destroyed || !isOpen) return;
             // Only real playback counts as started. Buffering can arrive while a refused
             // autoplay sits on its poster, and treating that as a start would skip the muted
             // retry and leave the roll paused.
-            if (event.data === 1) { startedOnce = true; startTick(); keepAwake(true); }
-            else if (event.data === 3) startTick();
+            if (event.data === 1) { startedOnce = true; startTick(); keepAwake(true); readYouTubeDuration(); }
+            else if (event.data === 3) { startTick(); readYouTubeDuration(); }
             else if (event.data === 2) { keepAwake(false); report(); }
             else if (event.data === 0) { keepAwake(false); stopTick(); dropResume(); report(); rollOn(); }
           }
@@ -471,41 +576,30 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       });
     });
     // If youtube.com's script never arrives, a plain embed still shows the video; only the
-    // skip is lost, and that is said out loud rather than hidden.
+    // skip and the roll are lost, and that is said out loud once rather than hidden.
     fallbackTimer = setTimeout(() => {
-      if (destroyed || yt) return;
-      // The embed can still start where the bookmark is, even though nothing here can read its
-      // playhead back. The note goes: a resume this player cannot show would be a promise.
+      if (destroyed || !isOpen || my !== seq || !current || yt) return;
       const from = lastTime;
-      host.innerHTML = '<iframe class="video" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" ' +
-        'src="https://www.youtube-nocookie.com/embed/' + video.id + '?rel=0' +
+      ytBox.innerHTML = '<iframe class="video" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" ' +
+        'src="https://www.youtube-nocookie.com/embed/' + current.id + '?rel=0' +
         (beginPlay ? '&autoplay=1' : '') + (from ? '&start=' + from : '') + '"></iframe>';
-      if (resumeNote) resumeNote.remove();
-      onNotice('Player API unavailable \u2014 playing the plain embed; skips will not fire here.');
+      dropResume();
+      if (!fallbackNoticed) {
+        fallbackNoticed = true;
+        onNotice('Player API unavailable \u2014 playing the plain embed; skips will not fire here.');
+      }
     }, 8000);
   }
 
-  function setVideoSource(url) {
-    stage.innerHTML = '<div class="frame media"><video class="video" controls playsinline></video></div>';
-    const media = stage.querySelector('video');
-    media.addEventListener('loadedmetadata', () => {
-      if (Number.isFinite(media.duration) && media.duration > 0) { state.liveDur = media.duration; paintStrip(); }
-      if (canResume(media.duration)) { try { media.currentTime = lastTime; } catch { dropResume(); } }
-      else dropResume();
-    });
-    media.addEventListener('playing', () => { startedOnce = true; keepAwake(true); });
-    media.addEventListener('timeupdate', () => {
-      lastTime = Math.round(media.currentTime);
-      notePlayed();
-      drawHead(media.currentTime);
-      skipAt(media.currentTime, seconds => { media.currentTime = seconds; });
-    });
-    // Pausing is the moment the reader is most likely to leave: hand the playhead back then.
-    media.addEventListener('pause', () => { keepAwake(false); if (!media.ended) report(); });
-    media.addEventListener('ended', () => { keepAwake(false); dropResume(); report(); rollOn(); });
-    media.src = url;
+  function setVideoSource(url, my, beginPlay) {
+    if (destroyed || !isOpen || my !== seq || !current) return;
+    hideStageNote();
+    ytBox.hidden = true;
+    videoEl.hidden = false;
+    videoEl.pause();
+    videoEl.src = url;
     if (beginPlay) {
-      const started = media.play();
+      const started = videoEl.play();
       if (started && typeof started.catch === 'function') {
         // A refusal is answered with muted playback; a stream that will not load shows its own
         // error instead.
@@ -516,6 +610,27 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       checkStart();
     }
   }
+
+  videoEl.addEventListener('loadedmetadata', () => {
+    if (!isOpen || destroyed || !current || videoEl.hidden) return;
+    if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) { state.liveDur = videoEl.duration; paintStrip(); }
+    if (canResume(videoEl.duration)) { try { videoEl.currentTime = lastTime; } catch { dropResume(); } }
+    else dropResume();
+  });
+  videoEl.addEventListener('playing', () => { if (isOpen) { startedOnce = true; keepAwake(true); } });
+  videoEl.addEventListener('timeupdate', () => {
+    if (!isOpen || videoEl.hidden) return;
+    lastTime = Math.round(videoEl.currentTime);
+    notePlayed();
+    drawHead(videoEl.currentTime);
+    skipAt(videoEl.currentTime, seconds => { videoEl.currentTime = seconds; });
+  });
+  // Pausing is the moment the reader is most likely to leave: hand the playhead back then.
+  videoEl.addEventListener('pause', () => { keepAwake(false); if (isOpen && !videoEl.ended) report(); });
+  videoEl.addEventListener('ended', () => {
+    if (!isOpen) return;
+    keepAwake(false); dropResume(); report(); rollOn();
+  });
 
   function paintChain() {
     if (!state.attempts.length) { chain.innerHTML = ''; return; }
@@ -536,10 +651,12 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
         : '');
   }
 
-  async function mountPiped() {
+  async function mountPiped(my, beginPlay) {
+    if (!current) return;
     state.attempts = [];
-    stage.innerHTML = '<div class="frame"><span class="note">Asking the public servers for a stream\u2026</span></div>';
+    showStageNote('<span class="note">Asking the public servers for a stream\u2026</span>');
 
+    const id = current.id;
     const hosts = pipedChain(settings);
     let askable = hosts.filter(host => !deadHosts.has(host));
     if (!askable.length) { deadHosts.clear(); askable = hosts.slice(); }
@@ -553,15 +670,15 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       if (!attempt) continue;
       attempt.state = 'trying';
       paintChain();
-      const result = await askInstance(host, video.id);
-      if (destroyed) return;
+      const result = await askInstance(host, id);
+      if (destroyed || !isOpen || my !== seq) return;
       if (result.url) {
         attempt.state = 'ok';
         attempt.note = result.note;
         lastGoodHost = host;
         deadHosts.delete(host);
         paintChain();
-        setVideoSource(result.url);
+        setVideoSource(result.url, my, beginPlay);
         return;
       }
       attempt.state = 'failed';
@@ -576,67 +693,152 @@ export function createPlayer({ el, video, settings, ytdlp, beginPlay = false, st
       : 'No public server returned a stream for this video. What each one said is listed below.', true);
   }
 
-  async function mountLocal() {
+  async function mountLocal(my, beginPlay) {
+    if (!current) return;
     if (!ytdlp) {
       showError('The helper program yt-dlp is not installed on this machine, so the local stream cannot be played.', false);
       return;
     }
-    stage.innerHTML = '<div class="frame"><span class="note">Asking the helper program on this machine\u2026</span></div>';
-    const res = await fetch('/api/stream?id=' + encodeURIComponent(video.id))
+    const id = current.id;
+    showStageNote('<span class="note">Asking the helper program on this machine\u2026</span>');
+    const res = await fetch('/api/stream?id=' + encodeURIComponent(id))
       .then(r => r.json().catch(() => ({})))
       .catch(() => ({}));
-    if (destroyed) return;
-    if (res.url) setVideoSource(res.url);
+    if (destroyed || !isOpen || my !== seq) return;
+    if (res.url) setVideoSource(res.url, my, beginPlay);
     else showError(res.error || 'The helper program returned nothing.', false);
   }
 
-  function mount() {
-    if (settings.player === 'piped') mountPiped();
-    else if (settings.player === 'local') mountLocal();
-    else mountYouTube();
+  function startSource(my, beginPlay, startAt) {
+    if (!current || my !== seq) return;
+    hideStageNote();
+    const source = settings.player === 'piped' ? 'piped' : settings.player === 'local' ? 'local' : 'youtube';
+    if (source === 'youtube') {
+      videoEl.pause();
+      videoEl.hidden = true;
+      ytBox.hidden = false;
+      mountYouTube(my, beginPlay, startAt);
+      return;
+    }
+    if (yt) { try { if (typeof yt.pauseVideo === 'function') yt.pauseVideo(); } catch { /* already stopped */ } }
+    ytBox.hidden = true;
+    videoEl.hidden = false;
+    if (source === 'piped') mountPiped(my, beginPlay);
+    else mountLocal(my, beginPlay);
+  }
+
+  // Open a video in the one player. Replaying the one already on screen, or changing only a
+  // setting, keeps the iframe and the stream where they are; a new video loads in their place.
+  function open(video, options = {}) {
+    if (destroyed || !video) return;
+    const nextSettings = options.settings || settings;
+    const nextYtdlp = options.ytdlp !== undefined ? options.ytdlp : ytdlp;
+    const beginPlay = options.beginPlay === true;
+    const passedStart = Number.isFinite(options.startAt) ? options.startAt : 0;
+    const sameSource = isOpen && current && current.id === video.id &&
+      settings.player === (nextSettings.player || 'youtube');
+
+    if (sameSource && !beginPlay) {
+      settings = nextSettings;
+      ytdlp = nextYtdlp;
+      current = video;
+      if (lastTime === 0 && passedStart >= RESUME_MIN) lastTime = Math.round(passedStart);
+      paintChrome();
+      if (settings.sponsorBlock !== undefined) paintStrip();
+      return;
+    }
+
+    if (isOpen && current && (current.id !== video.id || settings.player !== nextSettings.player)) report();
+
+    current = video;
+    settings = nextSettings;
+    ytdlp = nextYtdlp;
+    isOpen = true;
+    el.hidden = false;
+    const startAt = video.resume || passedStart;
+    lastTime = startAt >= RESUME_MIN ? Math.round(startAt) : 0;
+    reachedResume = false;
+    mutedTried = false;
+    startedOnce = false;
+    rolled = false;
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+
+    const my = ++seq;
+    state.segments = [];
+    state.segState = 'loading';
+    state.skipped = 0;
+    state.skippedSegs = [];
+    state.seek = null;
+    state.seekStuck = null;
+    state.liveDur = 0;
+    state.attempts = [];
+    strip.innerHTML = '';
+    chain.innerHTML = '';
+    note.hidden = true;
+    resumeNote.hidden = true;
+    paintChrome();
+    startSource(my, beginPlay, startAt);
+    loadSponsor(video.id, my);
+  }
+
+  function close() {
+    if (isOpen && current) report();
+    isOpen = false;
+    seq += 1;
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+    if (yt && typeof yt.stopVideo === 'function') { try { yt.stopVideo(); } catch { /* already stopped */ } }
+    if (videoEl) videoEl.pause();
+    stopTick();
+    keepAwake(false);
+    current = null;
+    el.hidden = true;
+    strip.innerHTML = '';
+    chain.innerHTML = '';
+    note.hidden = true;
+    resumeNote.hidden = true;
+    hideStageNote();
   }
 
   el.addEventListener('click', event => {
     const button = event.target.closest('[data-act]');
     if (!button) return;
     const act = button.dataset.act;
-    if (act === 'watch') onWatched(!video.watched);
+    if (act === 'watch') { if (current) onWatched(current.id, !current.watched); }
     // The note goes away when the playhead really is back at the start, not when the button is
     // pressed: a player that ignores the seek would otherwise say "started over" and not be.
     else if (act === 'restart') {
       if (!seekTo(0)) onNotice('This player cannot jump back to the start \u2014 reload the page, or pick another source.');
     }
-    else if (act === 'retry') mountPiped();
+    else if (act === 'retry') {
+      const my = seq;
+      hideStageNote();
+      mountPiped(my, false);
+    }
     else if (act === 'use-youtube') onSwitchSource('youtube');
   });
 
-  paintNote();
-  mount();
+  el.hidden = true;
 
   return {
+    open,
+    close,
     // Marking watched from inside the player must not reload it, so the label is updated in
     // place instead of rebuilding everything.
     setWatched(watched) {
-      video.watched = watched;
-      const button = el.querySelector('[data-act="watch"]');
-      if (button) button.textContent = watched ? 'Mark unwatched' : 'Mark watched';
+      if (!current) return;
+      current.watched = watched;
+      paintActions();
     },
     // The same in-place flip for a save, so the video does not restart under you.
     setSaved(saved) {
-      video.saved = saved;
-      const button = el.querySelector('[data-save]');
-      if (!button) return;
-      button.setAttribute('aria-pressed', String(saved));
-      button.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save this video');
-      const icon = button.querySelector('svg');
-      if (icon) icon.setAttribute('fill', saved ? 'currentColor' : 'none');
+      if (!current) return;
+      current.saved = saved;
+      paintActions();
     },
     destroy() {
+      if (destroyed) return;
+      close();
       destroyed = true;
-      keepAwake(false);
-      report();
-      stopTick();
-      if (fallbackTimer) clearTimeout(fallbackTimer);
       if (yt && typeof yt.destroy === 'function') { try { yt.destroy(); } catch { /* already gone */ } }
       yt = null;
       el.innerHTML = '';
