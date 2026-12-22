@@ -565,8 +565,10 @@ function screenAll() {
   }
 
   // A library of a few thousand videos is not drawn in one go: the first screenful arrives at once,
-  // and the rest on request.
-  const shown = visible.slice(0, state.showCount);
+  // and the rest on request. A card auto-roll is about to play is drawn too, so the player has its
+  // slot even when the roll has moved past the first screenful.
+  const openAt = state.open ? visible.findIndex(video => video.id === state.open) + 1 : 0;
+  const shown = visible.slice(0, Math.max(state.showCount, openAt));
   const more = visible.length > shown.length
     ? '<div class="list-end"><button class="tlink" data-more="1">Show ' +
       Math.min(120, visible.length - shown.length) + ' more of ' + visible.length +
