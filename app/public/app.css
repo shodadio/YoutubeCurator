@@ -132,6 +132,26 @@ button{touch-action:manipulation}
   color:var(--ink3);
 }
 .lede-sub{margin:10px 0 0;font-size:13px;line-height:1.55;color:var(--ink3);max-width:54ch}
+/* The wheel on New and All: its ring is the time to the next check, and the arrow turns
+   while the channels are being asked. The pill is a thumb wide and never wider than it needs. */
+.wheel{
+  position:relative;appearance:none;flex:none;margin-left:auto;
+  display:inline-flex;align-items:center;gap:8px;min-height:44px;
+  padding:4px 12px 4px 6px;border:1px solid var(--line2);border-radius:999px;
+  background:transparent;color:var(--ink2);cursor:pointer;
+  font-family:var(--mono);font-size:11px;line-height:1;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.wheel:before{content:'';position:absolute;inset:-4px -3px}
+.wheel:hover{border-color:var(--ink2);background:var(--raised);color:var(--ink)}
+.wheel[disabled]{opacity:.72;cursor:default}
+.wheel-dial{position:relative;width:28px;height:28px;flex:none;display:flex;align-items:center;justify-content:center}
+.wheel-dial svg{position:absolute;inset:0;width:28px;height:28px}
+.wheel-track{stroke:var(--line2)}
+.wheel-arc{stroke:var(--amber);transition:stroke-dashoffset .3s linear}
+.wheel-arrow{position:relative;width:14px;height:14px;inset:auto;color:var(--ink2)}
+.wheel.is-busy .wheel-arrow{animation:wheel-turn .9s linear infinite}
+@keyframes wheel-turn{to{transform:rotate(360deg)}}
 
 /* A rule and a gap between panels: one panel ends at the line, and the next begins below it.
    A day heading draws its own line, so a panel under one takes no second rule. */

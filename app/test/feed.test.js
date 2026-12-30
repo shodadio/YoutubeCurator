@@ -88,6 +88,42 @@ test('the whole roster is checked, and one bad channel does not hide the rest', 
   assert.equal(errors[0].ch, B);
 });
 
+test('a channel that has not posted since the last check is asked with its change tag', async () => {
+  const C = 'UCVvR9kKs6l1Q2mK9s1GfJ0A';
+  const first = await fetchFeed(C, {
+    fetchImpl: async () => ({
+      ok: true,
+      headers: { get: name => (name === 'etag' ? '"feed-1"' : '') },
+      text: async () => FEED
+    })
+  });
+  assert.equal(first.videos.length, 2);
+
+  let asked = null;
+  const second = await fetchFeed(C, {
+    fetchImpl: async (url, options) => {
+      asked = options.headers['if-none-match'];
+      return { ok: false, status: 304, text: async () => '' };
+    }
+  });
+  assert.equal(asked, '"feed-1"');
+  assert.equal(second.unchanged, true);
+  assert.equal(second.error, undefined);
+
+  const seen = [];
+  const whole = await fetchAll([{ id: C }], {
+    fetchImpl: async (url, options) => {
+      asked = options.headers['if-none-match'];
+      return { ok: false, status: 304, text: async () => '' };
+    },
+    onProgress: (done, total) => seen.push(done + '/' + total)
+  });
+  assert.equal(asked, '"feed-1"');
+  assert.equal(whole.videos.length, 0);
+  assert.equal(whole.errors.length, 0);
+  assert.deepEqual(seen, ['1/1'], 'an unchanged channel still counts as answered');
+});
+
 // The page shows a bar, so the check says how far it has got: one count per channel answered,
 // whether that channel brought videos or an error.
 test('the check reports each channel as it answers', async () => {

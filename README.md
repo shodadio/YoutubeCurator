@@ -73,8 +73,10 @@ copy is the only thing that comes back, and Settings → Your data → Export is
   the current screen runs out of rows until you stop it or nothing is left unwatched),
   export/restore, and the danger zone.
 
-Videos are checked when you open the app (if *Refresh when I open the app* is on) or when you
-ask it to check. There is no polling and no scheduled job.
+Videos are checked when you open the app (if *Refresh when I open the app* is on), when you
+tap the wheel on New or All, or when its countdown runs out. The wheel checks every 15 minutes
+while New or All is on screen; nothing runs in the background. A check reads a channel's feed
+again only when it has posted since the previous check. New videos take you to the top of the list.
 
 A channel that fails is asked once more before it is reported, and Settings → Checking lists the
 failures with one button to try those channels again. A channel whose feed comes back full, with
