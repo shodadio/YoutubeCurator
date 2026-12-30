@@ -4,6 +4,10 @@ import { snapshotDay, snapshotWhen } from './snapshot-name.js';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// The wheel checks every fifteen minutes while New or All is on screen, and never in the
+// background. A tap checks at once and starts the countdown again.
+const REFRESH_EVERY = 15 * 60 * 1000;
+const WHEEL_LEN = 2 * Math.PI * 11;
 
 const state = {
   tab: 'new',
@@ -18,6 +22,7 @@ const state = {
   meta: {},
   checking: false,
   progress: { done: 0, total: 0 },
+  refreshAt: 0,
   notice: '',
   error: '',
   pendingRestore: null,
@@ -422,7 +427,8 @@ function screenNew() {
   // many channels have posted something you have not seen, of the whole roster. The bar above
   // counts the same rows, so the two never disagree and never say more than the roster holds.
   const head = '<div class="lede"><h1>New</h1>' +
-    '<span class="tally">' + unread.length + ' of ' + channels.length + ' channels waiting</span></div>';
+    '<span class="tally">' + unread.length + ' of ' + channels.length + ' channels waiting</span>' +
+    refreshWheel() + '</div>';
 
   if (state.checking) {
     // A second try at a few failed channels asks fewer than the whole roster, so the bar follows
@@ -523,7 +529,8 @@ function screenAll() {
   const sheet = channelSheet();
 
   const head = '<div class="lede"><h1>All</h1>' +
-    '<span class="tally">' + visible.length + ' shown of ' + state.data.videos.length + '</span></div>' +
+    '<span class="tally">' + visible.length + ' shown of ' + state.data.videos.length + '</span>' +
+    (channels.length ? refreshWheel() : '') + '</div>' +
     '<div class="tools"><input class="search" id="search" type="search" placeholder="Search titles and channels" ' +
     'value="' + esc(state.q) + '" aria-label="Search titles and channels" /></div>' +
     '<div class="filters">' +
@@ -748,7 +755,7 @@ function screenSettings() {
 
     '<section class="section" id="set-checking"><h2>Checking for new videos</h2>' +
       '<div class="setrow"><div><div class="label">Refresh when I open the app</div>' +
-        '<div class="sub">One request per channel, only when you open it. Nothing runs in the background, ever.</div></div>' +
+        '<div class="sub">One request per channel when you open it. The wheel on New and All checks while the app is open; nothing runs in the background.</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + s.refreshOnOpen + '" data-set="refreshOnOpen" aria-label="Refresh when I open the app"></button></div>' +
       '<div class="setrow"><div><div class="label">Channels</div>' +
         '<div class="sub">' + channels.length + ' in your roster. Add, remove or import them under Roster.</div></div></div>' +
@@ -992,6 +999,67 @@ function paintProgress() {
   if (label) label.textContent = progressLine(done, total);
 }
 
+// A wheel on New and All counts down to the next check. Tapping it checks now. The ring is
+// the countdown, the arrow turns while the feeds are asked, and the label says both.
+function refreshLeft() {
+  return Math.max(0, Math.ceil((state.refreshAt - Date.now()) / 1000));
+}
+const clockText = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+
+function refreshWheel() {
+  const busy = state.checking;
+  const left = refreshLeft();
+  const label = busy ? 'Checking\u2026' : left > 0 ? 'Refresh in ' + clockText(left) : 'Refresh now';
+  const share = state.refreshAt
+    ? Math.min(1, Math.max(0, (state.refreshAt - Date.now()) / REFRESH_EVERY)) : 0;
+  return '<button class="wheel' + (busy ? ' is-busy' : '') + '" type="button" data-refresh="1"' +
+    (busy ? ' disabled' : '') + ' aria-label="Check channels for new videos">' +
+    '<span class="wheel-dial" aria-hidden="true">' +
+      '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">' +
+        '<circle class="wheel-track" cx="14" cy="14" r="11" fill="none" stroke-width="2.5"/>' +
+        '<circle class="wheel-arc" cx="14" cy="14" r="11" fill="none" stroke-width="2.5" stroke-linecap="round" ' +
+          'stroke-dasharray="' + WHEEL_LEN.toFixed(2) + '" ' +
+          'stroke-dashoffset="' + (WHEEL_LEN * (1 - share)).toFixed(2) + '" transform="rotate(-90 14 14)"/>' +
+      '</svg>' +
+      '<svg class="wheel-arrow" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">' +
+        '<path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+        '<path d="M19 4.5V8h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '</svg>' +
+    '</span>' +
+    '<span class="wheel-label" id="refresh-label">' + esc(label) + '</span>' +
+  '</button>';
+}
+
+// Only the label and the ring move each second: the screen is not drawn again for the clock.
+function paintRefreshWheel() {
+  const label = $('#refresh-label');
+  if (!label) return;
+  const busy = state.checking;
+  const left = refreshLeft();
+  const text = busy ? 'Checking\u2026' : left > 0 ? 'Refresh in ' + clockText(left) : 'Refresh now';
+  if (label.textContent !== text) label.textContent = text;
+  const ring = document.querySelector('.wheel-arc');
+  if (ring) {
+    const share = state.refreshAt
+      ? Math.min(1, Math.max(0, (state.refreshAt - Date.now()) / REFRESH_EVERY)) : 0;
+    ring.setAttribute('stroke-dashoffset', (WHEEL_LEN * (1 - share)).toFixed(2));
+  }
+}
+
+let refreshTimer = null;
+function scheduleRefresh() {
+  state.refreshAt = Date.now() + REFRESH_EVERY;
+  paintRefreshWheel();
+  if (refreshTimer) return;
+  refreshTimer = setInterval(() => {
+    paintRefreshWheel();
+    if (document.visibilityState !== 'visible' || state.checking) return;
+    if (state.tab !== 'new' && state.tab !== 'all') return;
+    if (!state.data || !state.data.channels.length) return;
+    if (Date.now() >= state.refreshAt) check();
+  }, 1000);
+}
+
 // The player is built once and stays for the session. syncPlayer gives it the open video, or
 // closes it when there is none; no screen redraw tears it down.
 function syncPlayer() {
@@ -1232,6 +1300,7 @@ async function check(only) {
   state.checking = true;
   state.progress = { done: 0, total: only ? only.length : state.data.channels.length };
   state.error = '';
+  let added = 0;
   render();
   try {
     const res = await apiStream('/api/refresh', progress => {
@@ -1239,6 +1308,7 @@ async function check(only) {
       paintProgress();
     }, only ? { only } : {});
     state.data = res.data;
+    added = res.report.added;
     const failed = res.report.errors.length;
     if (res.report.added) toast(res.report.added + ' new video' + (res.report.added === 1 ? '' : 's'));
     else if (failed) toast(failed + ' of ' + state.data.channels.length + ' channels could not be checked');
@@ -1248,7 +1318,9 @@ async function check(only) {
     toast(error.message);
   }
   state.checking = false;
+  scheduleRefresh();
   render();
+  if (added && (state.tab === 'new' || state.tab === 'all')) window.scrollTo(0, 0);
 }
 
 async function importRoster(file) {
@@ -1321,6 +1393,9 @@ async function applyReset() {
 document.addEventListener('click', event => {
   const tab = event.target.closest('[data-tab]');
   if (tab) { switchTab(tab.dataset.tab); return; }
+
+  const refresh = event.target.closest('[data-refresh]');
+  if (refresh) { check(); return; }
 
   const saveButton = event.target.closest('[data-save]');
   if (saveButton) {
@@ -1687,6 +1762,7 @@ document.addEventListener('keydown', event => {
     // A library read from its old name, or a file set aside, is said out loud as well as kept in
     // Settings: nobody should have to go looking for why the library is not what they left.
     if (res.meta.storeError) { state.error = res.meta.storeError; toast(res.meta.storeError); }
+    scheduleRefresh();
     render();
     if (state.data.settings.refreshOnOpen && state.data.channels.length) check();
   } catch (error) {

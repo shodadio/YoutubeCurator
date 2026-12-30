@@ -3,6 +3,9 @@
 import { decodeEntities } from './common.js';
 
 export const FEED_URL = id => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + encodeURIComponent(id);
+// What each feed said last time, so the next check can be answered with 304 when the channel
+// has not posted since: an unchanged channel is not parsed and its old entries are not sent on.
+const feedTags = new Map();
 
 // How many entries the feed carries. Getting all of them back is the only sign we can have that
 // it stopped at its edge rather than running out.
@@ -63,10 +66,14 @@ async function ask(channelId, { fetchImpl, timeout }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const res = await fetchImpl(FEED_URL(channelId), {
-      signal: controller.signal,
-      headers: { 'user-agent': 'YoutubeCurator/0.1 (personal subscriptions reader)' }
-    });
+    const prior = feedTags.get(channelId);
+    const headers = { 'user-agent': 'YoutubeCurator/0.1 (personal subscriptions reader)' };
+    if (prior && prior.etag) headers['if-none-match'] = prior.etag;
+    if (prior && prior.modified) headers['if-modified-since'] = prior.modified;
+    const res = await fetchImpl(FEED_URL(channelId), { signal: controller.signal, headers });
+    // The feed answers 304 when the channel has not posted since the last check: its old
+    // entries are already stored, so only the feed's change tag is looked at this time.
+    if (res.status === 304 && prior) return { unchanged: true, title: prior.title || '' };
     // A feed refused by name will be refused again; one that failed on its own side might not.
     if (!res.ok) {
       return { error: 'the feed answered HTTP ' + res.status, retry: res.status >= 500 };
@@ -74,10 +81,17 @@ async function ask(channelId, { fetchImpl, timeout }) {
     const xml = await res.text();
     const videos = parseAtom(xml, channelId);
     if (!videos.length) return { error: 'the feed had no entries' };
+    const title = parseFeedTitle(xml);
+    const tag = res.headers && typeof res.headers.get === 'function' ? res.headers : null;
+    const etag = tag ? tag.get('etag') || '' : '';
+    const modified = tag ? tag.get('last-modified') || '' : '';
+    const kept = { etag: etag || (prior && prior.etag) || '', modified: modified || (prior && prior.modified) || '', title };
+    if (kept.etag || kept.modified) feedTags.set(channelId, kept);
+    else feedTags.delete(channelId);
     const dates = videos.map(v => Date.parse(v.published)).filter(Number.isFinite);
     return {
       videos,
-      title: parseFeedTitle(xml),
+      title,
       // At the edge means there may be older videos this app will never see.
       full: videos.length >= FEED_EDGE,
       oldest: dates.length ? Math.min(...dates) : 0,
@@ -115,7 +129,9 @@ export async function fetchAll(channels, options = {}) {
     const settled = await Promise.all(batch.map(ch =>
       fetchFeed(ch.id, { fetchImpl, timeout }).then(result => ({ ch, result }))));
     for (const { ch, result } of settled) {
-      if (result.error) {
+      if (result.unchanged) {
+        // The feed said nothing changed since the last check; it still answered.
+      } else if (result.error) {
         errors.push({ ch: ch.id, message: result.error });
       } else {
         results.push(...result.videos);
